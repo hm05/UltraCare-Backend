@@ -14,7 +14,7 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@sentry/node": "^10.35.0",
+    "@sentry/cloudflare": "^10.36.0",
     "@supabase/supabase-js": "^2.91.0",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",

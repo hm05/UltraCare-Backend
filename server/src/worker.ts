@@ -1,74 +1,47 @@
-import app from "./app";
+import * as Sentry from "@sentry/cloudflare";
+import { getSupabase } from "./db";
 
 export interface Env {
+  APP_ENV: "stage" | "production";
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
+  SUPABASE_SERVICE_ROLE_KEY: string;
+  SENTRY_DSN: string;
 }
 
-// Convert Express app to handle Cloudflare Workers requests
-function toWeb(req: any): Request {
+async function handleRequest(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
-  return new Request(url, {
-    method: req.method,
-    headers: req.headers,
-    body: req.body,
-  });
-}
 
-async function handleRequest(request: Request, env: Env): Promise<Response> {
-  // Set environment variables
-  process.env.SUPABASE_URL = env.SUPABASE_URL;
-  process.env.SUPABASE_ANON_KEY = env.SUPABASE_ANON_KEY;
-
-  // Parse the URL
-  const url = new URL(request.url);
-  const path = url.pathname;
-  const method = request.method;
-
-  // Route handling
-  if (path === "/health" && method === "GET") {
-    return new Response(JSON.stringify({ status: "OK" }), {
+  if (url.pathname === "/health") {
+    return new Response(JSON.stringify({ status: "ok" }), {
       headers: { "Content-Type": "application/json" },
     });
   }
 
-  if (path === "/patients" && method === "GET") {
-    try {
-      const { getSupabase } = await import("./db");
-      const db = getSupabase(env);
+  if (url.pathname === "/patients") {
+    const db = getSupabase(env);
+    const { data, error } = await db.from("patients").select("*");
 
-      const { data, error } = await db
-        .from("patients")
-        .select("*");
-
-      if (error) {
-        return new Response(JSON.stringify({ error: error.message }), {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-
-      return new Response(JSON.stringify(data), {
-        headers: { "Content-Type": "application/json" },
-      });
-    } catch (err: any) {
-      console.error("Error:", err);
-      return new Response(JSON.stringify({ error: "Internal Server Error" }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      });
+    if (error) {
+      throw error; // 👈 auto-captured by Sentry
     }
+
+    return new Response(JSON.stringify(data), {
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
-  // 404 for unknown routes
-  return new Response(JSON.stringify({ error: "Not Found" }), {
-    status: 404,
-    headers: { "Content-Type": "application/json" },
-  });
+  return new Response("Not Found", { status: 404 });
 }
 
-export default {
-  async fetch(request: Request, env: Env, ctx: any) {
-    return handleRequest(request, env);
-  },
-};
+export default Sentry.withSentry(
+  (env: Env) => ({
+    dsn: env.SENTRY_DSN,
+    tracesSampleRate: 1.0,
+  }),
+  {
+    async fetch(req: Request, env: Env, ctx: ExecutionContext) {
+      return handleRequest(req, env);
+    },
+  }
+);
