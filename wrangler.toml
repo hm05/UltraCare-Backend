@@ -1,0 +1,21 @@
+name = "ultracare"
+main = "server/src/worker.ts"
+compatibility_date = "2025-01-01"
+
+[build]
+command = "npm --prefix server run build"
+cwd = "."
+
+[env.dev]
+name = "ultracare-dev"
+vars = { APP_ENV = "dev" }
+
+[env.stage]
+name = "ultracare-stage"
+vars = { APP_ENV = "stage" }
+secrets = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SENTRY_DSN"]
+
+[env.production]
+name = "ultracare-prod"
+vars = { APP_ENV = "prod" }
+secrets = ["SUPABASE_PROD_URL", "SUPABASE_PROD_ANON_KEY", "SENTRY_DSN", "SUPABASE_PROD_PASSWORD"]
