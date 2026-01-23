@@ -34,7 +34,7 @@ function App() {
   return (
     <div className="app-container">
       {/* Navigation */}
-      <nav className="navbar">
+      <nav className={`navbar ${activeSection === 'home' ? 'navbar-light' : 'navbar-dark'}`}>
         <div className="navbar-content">
           <div className="logo">UltraCare</div>
           <ul className="nav-links">
