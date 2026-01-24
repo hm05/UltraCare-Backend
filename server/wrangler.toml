@@ -2,12 +2,12 @@ name = "ultracare"
 compatibility_date = "2026-01-23"
 nodejs_compat = true
 
-main = "server/src/worker.ts"
+main = "src/worker.ts"
 
 [env.stage]
 name = "ultracare-stage"
-main = "server/src/worker.ts"
+main = "src/worker.ts"
 
 [env.production]
 name = "ultracare-prod"
-main = "server/src/worker.ts"
+main = "src/worker.ts"
