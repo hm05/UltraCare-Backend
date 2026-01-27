@@ -1,0 +1,16 @@
+name = "ultracare"
+compatibility_date = "2026-01-23"
+
+compatibility_flags = ["nodejs_compat"]
+
+main = "src/worker.ts"
+
+[env.stage]
+name = "ultracare-stage"
+compatibility_flags = ["nodejs_compat"]
+main = "src/worker.ts"
+
+[env.production]
+name = "ultracare-prod"
+compatibility_flags = ["nodejs_compat"]
+main = "src/worker.ts"

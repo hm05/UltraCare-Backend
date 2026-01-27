@@ -2,6 +2,7 @@ import "dotenv/config";
 import "./instrumentation"
 import * as Sentry from "@sentry/node";
 import app from "./app.js";
+import { getSupabase } from "./db";
 
 const PORT = parseInt(process.env.PORT || "5000", 10);
 const IP = process.env.IP || "127.0.0.1";
