@@ -1,5 +1,5 @@
 import express, { Request, Response, NextFunction } from "express";
-import * as Sentry from "@sentry/node";
+import * as Sentry from "@sentry/cloudflare";
 import { getSupabase } from "./db";
 
 const app = express();
