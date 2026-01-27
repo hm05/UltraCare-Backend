@@ -1,6 +1,6 @@
 import "dotenv/config";
-import "./instrumentation"
-import * as Sentry from "@sentry/node";
+// import "./instrumentation"
+import * as Sentry from "@sentry/cloudflare";
 import app from "./app.js";
 import { getSupabase } from "./db";
 
