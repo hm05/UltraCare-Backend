@@ -69,7 +69,7 @@ app.post("/register", async (req: Request, res: Response) => {
       });
     }
 
-    const supabase = getSupabase(process.env);
+    const supabase = getSupabase(process.env as any);
 
     // 1️⃣ Create auth user
     const { data: authData, error: authError } =
