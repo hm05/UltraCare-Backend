@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import * as Sentry from "@sentry/node"
 import app from "./app";
+import "dotenv/config"
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
