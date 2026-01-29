@@ -1,9 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-
-interface Env {
-  SUPABASE_URL: string;
-  SUPABASE_ANON_KEY: string;
-}
+import { Env } from "./env";
 
 export function getSupabase(env: Env) {
   return createClient(

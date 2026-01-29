@@ -1,23 +1,45 @@
-import "dotenv/config";
-// import "./instrumentation"
-import * as Sentry from "@sentry/cloudflare";
-import app from "./app.js";
-import { getSupabase } from "./db";
+import { serve } from "@hono/node-server";
+import * as Sentry from "@sentry/node"
+import app from "./app";
 
-const PORT = parseInt(process.env.PORT || "5000", 10);
-const IP = process.env.IP || "127.0.0.1";
+Sentry.init({
+  dsn: process.env.SENTRY_DSN,
+  tracesSampleRate: 1.0,
+  sendDefaultPii: false,
+  environment: "dev",
 
-// Error handlers - log but don't crash
-process.on("uncaughtException", (error) => {
-  console.error("uncaughtException:", error);
-  Sentry.captureException(error);
+  integrations: [
+    Sentry.consoleLoggingIntegration({ levels: ["log", "warn", "error"] }),
+  ],
+  enableLogs: true,
 });
 
-process.on("unhandledRejection", (reason) => {
-  console.error("unhandledRejection:", reason);
-  Sentry.captureException(reason);
+Sentry.logger.info('User triggered test log', { action: 'test_log' })
+
+Sentry.metrics.count('button_click', 1);
+Sentry.metrics.gauge('page_load_time', 150);
+Sentry.metrics.distribution('response_time', 200);
+
+const IP = process.env.IP || "127.0.0.1"
+const PORT = Number(process.env.PORT) || 3000
+
+process.on("uncaughtException", (err) => {
+  Sentry.captureException(err);
 });
 
-app.listen(PORT, IP, () => {
-  console.log(`Server running on http://${IP}:${PORT}`);
+process.on("unhandledRejection", (err) => {
+  Sentry.captureException(err);
 });
+
+const server = serve({
+  fetch: (req) =>
+    app.fetch(req, {
+      SUPABASE_URL: process.env.SUPABASE_URL!,
+      SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY!,
+      SENTRY_DSN: process.env.SENTRY_DSN!,
+      APP_ENV: "dev",
+    }),
+  port: PORT,
+});
+
+console.log(`🚀 Local server running on http://${IP}:${PORT}`);

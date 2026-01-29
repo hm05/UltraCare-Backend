@@ -1,159 +1,63 @@
-import express, { Request, Response, NextFunction } from "express";
-import * as Sentry from "@sentry/cloudflare";
+import { Hono } from "hono";
+import { prettyJSON } from "hono/pretty-json"
+import type { Env } from "./env";
+
 import { getSupabase } from "./db";
 
-const app = express();
+const app = new Hono<{ Bindings: Env }>();
 
-// Middleware
-app.use(express.json());
+app.use("*", prettyJSON())
+app.get("/", (c) => {
+  return c.json({ message: "Welcome to UltraCare" })
+})
 
-// Routes
-app.get("/health", (_req: Request, res: Response) => {
-  res.json({ status: "OK" });
+app.get("/health", (c) => {
+  return c.json({ status : "ok" })
+})
+
+app.get("/debug-sentry", () => {
+  throw new Error("Debug Sentry error");
 });
 
-app.post("/login", async (req: Request, res: Response) => {
+app.onError((err, c) => {
+  console.error(err);
+
+  return c.json(
+    {
+      error: "Internal Server Error",
+      message:
+        c.env?.APP_ENV === "dev"
+          ? err.message
+          : undefined,
+    },
+    500
+  );
+});
+
+// login (username + password only)
+app.post("/login", async (c) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = await c.req.json();
 
     if (!email || !password) {
-      return res.status(400).json({
-        success: false,
-        message: "Email and password are required"
-      });
+      return c.json({ error: "Missing credentials" }, 400);
     }
 
-    const supabase = getSupabase(process.env as any);
+    const supabase = getSupabase(c.env);
 
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
-      password
+      password,
     });
 
-    if (error || !data.session || !data.user) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid credentials"
-      });
+    if (error) {
+      return c.json({ error: error.message }, 401);
     }
 
-    const user = data.user;
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        userId: user.id,
-        email: user.email,
-        role: user.user_metadata?.role ?? "doctor",
-        accessToken: data.session.access_token
-      }
-    });
-  } catch (err) {
-    console.error("Login error:", err);
-
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error"
-    });
+    return c.json({ user: data.user, session: data.session });
+  } catch {
+    return c.json({ error: "Internal Server Error" }, 500);
   }
-});
-
-app.post("/register", async (req: Request, res: Response) => {
-  try {
-    const { email, password, organizationName } = req.body;
-
-    if (!email || !password || !organizationName) {
-      return res.status(400).json({
-        success: false,
-        message: "Email, password and organization name are required"
-      });
-    }
-
-    const supabase = getSupabase(process.env as any);
-
-    // 1️⃣ Create auth user
-    const { data: authData, error: authError } =
-      await supabase.auth.signUp({
-        email,
-        password
-      });
-
-    if (authError || !authData.user) {
-      return res.status(400).json({
-        success: false,
-        message: authError?.message || "Auth registration failed"
-      });
-    }
-
-    const userId = authData.user.id;
-
-    // 2️⃣ Create organization
-    const { data: org, error: orgError } = await supabase
-      .from("organizations")
-      .insert({
-        name: organizationName,
-        created_by: userId
-      })
-      .select()
-      .single();
-
-    if (orgError) {
-      return res.status(500).json({
-        success: false,
-        message: "Organization creation failed"
-      });
-    }
-
-    // 3️⃣ Create admin doctor user
-    const { error: userError } = await supabase
-      .from("users")
-      .insert({
-        auth_user_id: userId,
-        email,
-        organization_id: org.id,
-        role: "ADMIN_DOCTOR",
-        is_doctor: true
-      });
-
-    if (userError) {
-      return res.status(500).json({
-        success: false,
-        message: "User profile creation failed"
-      });
-    }
-
-    return res.status(201).json({
-      success: true,
-      message: "Admin doctor and organization created successfully"
-    });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error"
-    });
-  }
-});
-
-app.get("/patients", async (_req, res) => {
-  const db = getSupabase(process.env as any);
-
-  const { data, error } = await db
-    .from("patients")
-    .select("*");
-
-  if (error) throw error;
-
-  res.json(data);
-});
-
-app.use(async (err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Error:", err);
-
-  Sentry.captureException(err);
-  await Sentry.flush(2000); // wait up to 2s to send event
-
-  res.status(500).json({ error: "Internal Server Error" });
 });
 
 export default app;

@@ -1,47 +1,37 @@
 import * as Sentry from "@sentry/cloudflare";
-import { getSupabase } from "./db";
-
-export interface Env {
-  APP_ENV: "stage" | "production";
-  SUPABASE_URL: string;
-  SUPABASE_ANON_KEY: string;
-  SUPABASE_SERVICE_ROLE_KEY: string;
-  SENTRY_DSN: string;
-}
-
-async function handleRequest(req: Request, env: Env): Promise<Response> {
-  const url = new URL(req.url);
-
-  if (url.pathname === "/health") {
-    return new Response(JSON.stringify({ status: "ok" }), {
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-
-  if (url.pathname === "/patients") {
-    const db = getSupabase(env);
-    const { data, error } = await db.from("patients").select("*");
-
-    if (error) {
-      throw error; // 👈 auto-captured by Sentry
-    }
-
-    return new Response(JSON.stringify(data), {
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-
-  return new Response("Not Found", { status: 404 });
-}
+import app from "./app";
+import type {Env} from "./env"
 
 export default Sentry.withSentry(
-  (env: Env) => ({
-    dsn: env.SENTRY_DSN,
-    tracesSampleRate: 1.0,
-  }),
+  (env: Env) => {
+    const { id: versionId } = env.CF_VERSION_METADATA;
+    
+    return {
+      dsn: env.SENTRY_DSN,
+      release: versionId,
+      sendDefaultPii: false,
+      environment: env.APP_ENV
+    };
+  },
   {
-    async fetch(req: Request, env: Env, ctx: ExecutionContext) {
-      return handleRequest(req, env);
+    async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+      console.log("User triggered test log", { action: "test_log" });
+      console.warn("Something odd happened");
+      console.error("Something failed");
+
+      Sentry.addBreadcrumb({
+        category: "custom",
+        message: "User triggered test log",
+        level: "info",
+        data: {
+          action: "test_log",
+        },
+      });
+
+      if (env.APP_ENV === "stage" && env.SUPABASE_URL?.includes("prod")) {
+        throw new Error("PROD database detected in STAGE environment");
+      }
+      return app.fetch(request, env, ctx);
     },
-  }
+  },
 );
