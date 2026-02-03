@@ -1,0 +1,29 @@
+# Diagnostic Report - {{patient.name}}
+
+Generated at: {{generatedAt}}
+
+## Patient Information
+- **Name**: {{patient.name}}
+- **Age**: {{patient.age}}
+- **Address**: {{patient.address}}
+- **Guardian**: {{patient.guardian_name}}
+- **Phone**: {{patient.phone}}
+
+## Case Details
+- **Service Type**: {{case.service_type}}
+- **Referred By**: {{case.referred_by}}
+- **Amount**: {{case.amount}}
+- **Payment Mode**: {{case.payment_mode}}
+- **Case Created At**: {{case.created_at}}
+
+## Report
+- **Type**: {{report.type}}
+
+{{report.content}}
+
+{{#if doctor}}
+## Doctor
+- **Name**: {{doctor.name}}
+- **Email**: {{doctor.email}}
+{{/if}}
+

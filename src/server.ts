@@ -22,7 +22,7 @@ Sentry.metrics.gauge('page_load_time', 150);
 Sentry.metrics.distribution('response_time', 200);
 
 const IP = process.env.IP || "127.0.0.1"
-const PORT = Number(process.env.PORT) || 3000
+const PORT = Number(process.env.PORT) || 8000
 
 process.on("uncaughtException", (err) => {
   Sentry.captureException(err);

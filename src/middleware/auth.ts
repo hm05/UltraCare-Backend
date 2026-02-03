@@ -1,16 +1,8 @@
 import { createMiddleware } from "hono/factory";
 import { getSupabase } from "../db";
-import type { Env } from "../env";
+import type { AppBindings } from "../types/app";
 
-export const authMiddleware = createMiddleware<{
-  Bindings: Env;
-  Variables: {
-    user: {
-      id: string;
-      email?: string;
-    };
-  };
-}>(async (c, next) => {
+export const authMiddleware = createMiddleware<AppBindings>(async (c, next) => {
   const authHeader = c.req.header("Authorization");
 
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
