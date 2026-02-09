@@ -8,6 +8,13 @@ upload_source_maps = true
 [version_metadata]
 binding = "CF_VERSION_METADATA"
 
+[secrets]
+SUPABASE_URL = "secret:SUPABASE_URL"
+SUPABASE_PASSWORD = "secret:SUPABASE_PASSWORD"
+SUPABASE_ANON_KEY = "secret:SUPABASE_ANON_KEY"
+SUPABASE_SERVICE_ROLE_KEY = "secret:SUPABASE_SERVICE_ROLE_KEY"
+SENTRY_DSN = "secret:SENTRY_DSN"
+
 [env.stage]
 name = "ultracare-stage"
 main = "src/worker.ts"
