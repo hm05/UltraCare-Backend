@@ -5,6 +5,7 @@ import { doctorOnly } from "../middleware/role";
 import {
   getOrganizationPricingHandler,
   upsertOrganizationPricingHandler,
+  getOrgDashboardHandler,
 } from "../controllers/organizationController";
 
 const organizationRoutes = new Hono<AppBindings>();
@@ -23,6 +24,14 @@ organizationRoutes.put(
   authMiddleware,
   doctorOnly,
   upsertOrganizationPricingHandler,
+);
+
+// Doctor/Admin: organization financial dashboard
+organizationRoutes.get(
+  "/organization/dashboard",
+  authMiddleware,
+  doctorOnly,
+  getOrgDashboardHandler,
 );
 
 export default organizationRoutes;

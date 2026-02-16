@@ -34,7 +34,7 @@ export const patientSearchHandler = async (c: AppContext) => {
     let request = supabase
       .from("patients")
       .select(
-        "id, name, age, address, guardian_name, phone",
+        "id, name, sex, date_of_birth, age_years, age_months, address, pincode, guardian_name, phone, number_of_boys, number_of_girls, lmp, last_intercourse_date",
       )
       .limit(50);
 
@@ -78,7 +78,7 @@ export const patientChronologyHandler = async (c: AppContext) => {
 
     const { data: patient, error: patientError } = await supabase
       .from("patients")
-      .select("id, name, age, address, guardian_name, phone, created_at")
+      .select("id, name, sex, date_of_birth, age_years, age_months, address, pincode, guardian_name, phone, number_of_boys, number_of_girls, lmp, last_intercourse_date, created_at")
       .eq("id", patientId)
       .single();
 
@@ -97,6 +97,7 @@ export const patientChronologyHandler = async (c: AppContext) => {
         id,
         service_type,
         referred_by,
+        attending_staff,
         amount,
         payment_mode,
         created_at,
@@ -108,7 +109,17 @@ export const patientChronologyHandler = async (c: AppContext) => {
         reports:case_reports (
           id,
           type,
-          created_at
+          content,
+          image_url,
+          created_at,
+          documents:report_documents (
+            id,
+            file_url,
+            file_name,
+            file_size,
+            content_type,
+            uploaded_at
+          )
         ),
         payments:case_payments (
           id,

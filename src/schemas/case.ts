@@ -1,10 +1,12 @@
 import { z } from "zod";
 
 export const serviceTypeEnum = z.enum([
-  "xray",
-  "ct",
-  "mri",
-  "ultrasound",
+  "Sonography",
+  "Obs. Sonography",
+  "C.T.",
+  "M.R.I.",
+  "X-Ray",
+  "N.A.",
 ]);
 
 export const paymentModeEnum = z.enum([
@@ -16,15 +18,19 @@ export const paymentModeEnum = z.enum([
 
 export const patientBaseSchema = z.object({
   name: z.string().min(1, "Patient name is required"),
-  age: z
-    .coerce
-    .number()
-    .int()
-    .min(0, "Age cannot be negative")
-    .max(150, "Age seems invalid"),
+  sex: z.enum(["Male", "Female", "Other"]),
+  dateOfBirth: z.string().optional(), // ISO date string
+  ageYears: z.coerce.number().int().min(0).max(150).optional(),
+  ageMonths: z.coerce.number().int().min(0).max(11).optional(),
   address: z.string().min(1, "Address is required"),
+  pincode: z.string().optional(),
   guardianName: z.string().min(1, "Spouse / Father name is required"),
   phone: z.string().min(5, "Phone number seems too short"),
+  // Female-specific fields (sonography)
+  numberOfBoys: z.coerce.number().int().min(0).optional(),
+  numberOfGirls: z.coerce.number().int().min(0).optional(),
+  lmp: z.string().optional(), // Last Menstrual Period — ISO date
+  lastIntercourseDate: z.string().optional(), // ISO date
 });
 
 export type PatientBaseInput = z.infer<typeof patientBaseSchema>;
@@ -37,6 +43,7 @@ export const createCaseSchema = z
     patient: patientBaseSchema.optional(),
     serviceType: serviceTypeEnum,
     referredBy: z.string().min(1, "Referred by is required"),
+    attendingStaff: z.string().optional(), // Selected from dropdown, free text
     // If omitted, backend will fall back to organization defaults.
     amount: z
       .coerce
@@ -64,7 +71,7 @@ export const logVisitSchema = z.object({
 export type LogVisitInput = z.infer<typeof logVisitSchema>;
 
 export const createReportSchema = z.object({
-  type: serviceTypeEnum, // xray / ct / mri / ultrasound
+  type: serviceTypeEnum, // Sonography / C.T. / M.R.I. / X-Ray / etc.
   content: z.string().min(1, "Report content is required"),
 });
 
@@ -96,4 +103,3 @@ export const dailyCasesQuerySchema = z.object({
 });
 
 export type DailyCasesQuery = z.infer<typeof dailyCasesQuerySchema>;
-

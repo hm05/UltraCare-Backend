@@ -35,6 +35,7 @@ export const createCaseHandler = async (c: AppContext) => {
       patient,
       serviceType,
       referredBy,
+      attendingStaff,
       amount,
       paymentMode,
     } = parsed.data;
@@ -68,12 +69,21 @@ export const createCaseHandler = async (c: AppContext) => {
         .insert({
           organization_id: profile.organization_id,
           name: patient.name,
-          age: patient.age,
+          sex: patient.sex,
+          date_of_birth: patient.dateOfBirth ?? null,
+          age: patient.ageYears ?? null,
+          age_years: patient.ageYears ?? null,
+          age_months: patient.ageMonths ?? null,
           address: patient.address,
+          pincode: patient.pincode ?? null,
           guardian_name: patient.guardianName,
           phone: patient.phone,
+          number_of_boys: patient.numberOfBoys ?? null,
+          number_of_girls: patient.numberOfGirls ?? null,
+          lmp: patient.lmp ?? null,
+          last_intercourse_date: patient.lastIntercourseDate ?? null,
         })
-        .select("id, name, age, address, guardian_name, phone")
+        .select("id, name, sex, age_years, age_months, address, guardian_name, phone")
         .single();
 
       if (patientError || !newPatient) {
@@ -104,7 +114,7 @@ export const createCaseHandler = async (c: AppContext) => {
       const { data: orgSettings, error: orgError } = await supabase
         .from("organization_settings")
         .select(
-          "xray_price, ct_price, mri_price, ultrasound_price",
+          "xray_price, ct_price, mri_price, sonography_price, obs_sonography_price, default_price",
         )
         .eq("organization_id", profile.organization_id)
         .single();
@@ -122,17 +132,23 @@ export const createCaseHandler = async (c: AppContext) => {
       }
 
       switch (serviceType) {
-        case "xray":
+        case "X-Ray":
           finalAmount = orgSettings?.xray_price ?? null;
           break;
-        case "ct":
+        case "C.T.":
           finalAmount = orgSettings?.ct_price ?? null;
           break;
-        case "mri":
+        case "M.R.I.":
           finalAmount = orgSettings?.mri_price ?? null;
           break;
-        case "ultrasound":
-          finalAmount = orgSettings?.ultrasound_price ?? null;
+        case "Sonography":
+          finalAmount = orgSettings?.sonography_price ?? null;
+          break;
+        case "Obs. Sonography":
+          finalAmount = orgSettings?.obs_sonography_price ?? null;
+          break;
+        case "N.A.":
+          finalAmount = orgSettings?.default_price ?? 0;
           break;
       }
 
@@ -154,12 +170,13 @@ export const createCaseHandler = async (c: AppContext) => {
         patient_id: finalPatientId,
         service_type: serviceType,
         referred_by: referredBy,
+        attending_staff: attendingStaff ?? null,
         amount: finalAmount,
         payment_mode: paymentMode,
         // created_at is assumed to be default NOW() in DB.
       })
       .select(
-        "id, patient_id, service_type, referred_by, amount, payment_mode, created_at",
+        "id, patient_id, service_type, referred_by, attending_staff, amount, payment_mode, created_at",
       )
       .single();
 
@@ -314,13 +331,16 @@ export const doctorDailyCasesHandler = async (c: AppContext) => {
         patient_id,
         service_type,
         referred_by,
+        attending_staff,
         amount,
         payment_mode,
         created_at,
         patient:patients (
           id,
           name,
-          age,
+          sex,
+          age_years,
+          age_months,
           address,
           guardian_name,
           phone

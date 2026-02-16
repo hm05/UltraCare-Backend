@@ -42,10 +42,12 @@ export const getDoctorDashboard = async (c: AppContext) => {
         payment_mode,
         created_at,
         patient:patients (
-          id,
-          name,
-          age,
-          phone
+      id,
+      name,
+      sex,
+      age_years,
+      age_months,
+      phone
         )
       `,
             )
@@ -94,7 +96,8 @@ export const getDoctorDashboard = async (c: AppContext) => {
             return {
                 caseNumber: caseItem.id,
                 patientName: patientData?.name || "Unknown",
-                patientAge: patientData?.age,
+                patientAgeYears: patientData?.age_years,
+                patientAgeMonths: patientData?.age_months,
                 patientPhone: patientData?.phone,
                 serviceType: caseItem.service_type,
                 amount: caseItem.amount,
