@@ -1,0 +1,457 @@
+import type { Context } from "hono";
+import type { AppBindings } from "../types/app";
+import { getSupabase, getSupabaseAdmin } from "../db";
+import { organizationPricingSchema } from "../schemas/organization";
+
+type AppContext = Context<AppBindings>;
+
+export const getOrganizationInfoHandler = async (c: AppContext) => {
+  try {
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    const { data: org, error } = await supabase
+      .from("organizations")
+      .select("id, name, address, phone, email, logo_url, registration_number, website, created_at")
+      .eq("id", profile.organization_id)
+      .single();
+
+    if (error || !org) {
+      return c.json({ error: error?.message ?? "Organization not found" }, 404);
+    }
+
+    return c.json({ organization: org });
+  } catch (err) {
+    console.error("getOrganizationInfo error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const updateOrganizationInfoHandler = async (c: AppContext) => {
+  try {
+    const json = await c.req.json().catch(() => ({}));
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    const updates: any = {};
+    if (json.name) updates.name = json.name;
+    if (json.address !== undefined) updates.address = json.address;
+    if (json.phone !== undefined) updates.phone = json.phone;
+    if (json.email !== undefined) updates.email = json.email;
+    if (json.logoUrl !== undefined) updates.logo_url = json.logoUrl;
+    if (json.registrationNumber !== undefined) updates.registration_number = json.registrationNumber;
+    if (json.website !== undefined) updates.website = json.website;
+
+    if (Object.keys(updates).length === 0) {
+      return c.json({ error: "No fields to update" }, 400);
+    }
+
+    const { data, error } = await supabase
+      .from("organizations")
+      .update(updates)
+      .eq("id", profile.organization_id)
+      .select("id, name, address, phone, email, logo_url, registration_number, website")
+      .single();
+
+    if (error || !data) {
+      return c.json({ error: error?.message ?? "Unable to update organization" }, 500);
+    }
+
+    return c.json({ message: "Organization updated", organization: data });
+  } catch (err) {
+    console.error("updateOrganizationInfo error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const getPricingHandler = async (c: AppContext) => {
+  try {
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    const { data, error } = await supabase
+      .from("organization_settings")
+      .select("sonography_price, obs_sonography_price, ct_price, mri_price, xray_price, default_price")
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (error) {
+      return c.json({ error: error.message }, 500);
+    }
+
+    return c.json({ pricing: data ?? {} });
+  } catch (err) {
+    console.error("getPricing error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const updatePricingHandler = async (c: AppContext) => {
+  try {
+    const json = await c.req.json().catch(() => ({}));
+    const parsed = organizationPricingSchema.safeParse(json);
+
+    if (!parsed.success) {
+      return c.json({ error: "Validation failed", details: parsed.error.flatten().fieldErrors }, 400);
+    }
+
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    const { data, error } = await supabase
+      .from("organization_settings")
+      .upsert(
+        {
+          organization_id: profile.organization_id,
+          sonography_price: parsed.data.sonographyPrice,
+          obs_sonography_price: parsed.data.obsSonographyPrice,
+          ct_price: parsed.data.ctPrice,
+          mri_price: parsed.data.mriPrice,
+          xray_price: parsed.data.xrayPrice,
+          default_price: parsed.data.defaultPrice ?? null,
+        },
+        { onConflict: "organization_id" },
+      )
+      .select("sonography_price, obs_sonography_price, ct_price, mri_price, xray_price, default_price")
+      .single();
+
+    if (error) {
+      return c.json({ error: error.message }, 500);
+    }
+
+    return c.json({ message: "Pricing updated", pricing: data });
+  } catch (err) {
+    console.error("updatePricing error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const getOrganizationDashboardHandler = async (c: AppContext) => {
+  try {
+    const query = c.req.query();
+    const period = query.period ?? "daily"; // daily | monthly | yearly
+    const dateStr = query.date ?? new Date().toISOString().slice(0, 10);
+
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    let start: string, end: string;
+    const d = new Date(dateStr);
+
+    switch (period) {
+      case "yearly": {
+        const year = d.getFullYear();
+        start = `${year}-01-01T00:00:00.000Z`;
+        end = `${year}-12-31T23:59:59.999Z`;
+        break;
+      }
+      case "monthly": {
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, "0");
+        start = `${year}-${month}-01T00:00:00.000Z`;
+        const lastDay = new Date(year, d.getMonth() + 1, 0).getDate();
+        end = `${year}-${month}-${lastDay}T23:59:59.999Z`;
+        break;
+      }
+      default: { // daily
+        start = `${dateStr}T00:00:00.000Z`;
+        end = `${dateStr}T23:59:59.999Z`;
+      }
+    }
+
+    // Get all non-deleted cases in the period
+    const { data: cases, error: casesError } = await supabase
+      .from("cases")
+      .select("id, service_type, amount, payment_mode, referred_by, created_at")
+      .eq("organization_id", profile.organization_id)
+      .eq("is_deleted", false)
+      .gte("created_at", start)
+      .lte("created_at", end);
+
+    if (casesError) {
+      return c.json({ error: casesError.message }, 500);
+    }
+
+    const allCases = cases ?? [];
+
+    // Total collection
+    const totalCollection = allCases.reduce((sum, c) => sum + Number(c.amount ?? 0), 0);
+
+    // Patient count (total for the org)
+    const { count: patientCount } = await supabase
+      .from("patients")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", profile.organization_id);
+
+    // Staff expense
+    const { data: staffProfiles } = await supabase
+      .from("profiles")
+      .select("salary")
+      .eq("organization_id", profile.organization_id)
+      .eq("role", "staff");
+
+    const staffExpense = (staffProfiles ?? []).reduce(
+      (sum, s) => sum + Number(s.salary ?? 0),
+      0,
+    );
+
+    // Referral expense
+    const { data: refDoctors } = await supabase
+      .from("referral_doctors")
+      .select("doctor_name, referral_percentage")
+      .eq("organization_id", profile.organization_id);
+
+    let referralExpense = 0;
+    for (const doc of refDoctors ?? []) {
+      const docCases = allCases.filter(
+        (c) => c.referred_by?.toLowerCase() === doc.doctor_name?.toLowerCase(),
+      );
+      const docTotal = docCases.reduce((sum, c) => sum + Number(c.amount ?? 0), 0);
+      referralExpense += (docTotal * Number(doc.referral_percentage ?? 0)) / 100;
+    }
+
+    const netCollection = totalCollection - staffExpense - referralExpense;
+
+    // Service breakdown
+    const serviceBreakdown: Record<string, { count: number; amount: number }> = {};
+    for (const caseItem of allCases) {
+      const st = caseItem.service_type;
+      if (!serviceBreakdown[st]) {
+        serviceBreakdown[st] = { count: 0, amount: 0 };
+      }
+      serviceBreakdown[st].count++;
+      serviceBreakdown[st].amount += Number(caseItem.amount ?? 0);
+    }
+
+    return c.json({
+      period,
+      date: dateStr,
+      totalCollection,
+      patientCount: patientCount ?? 0,
+      staffExpense,
+      referralExpense: Math.round(referralExpense * 100) / 100,
+      netCollection: Math.round(netCollection * 100) / 100,
+      caseCount: allCases.length,
+      serviceBreakdown,
+    });
+  } catch (err) {
+    console.error("getOrganizationDashboard error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+// ============================================
+// Report Templates CRUD
+// ============================================
+export const getReportTemplatesHandler = async (c: AppContext) => {
+  try {
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    const { data, error } = await supabase
+      .from("report_templates")
+      .select("id, report_type, template_content, updated_at")
+      .eq("organization_id", profile.organization_id)
+      .order("report_type");
+
+    if (error) {
+      return c.json({ error: error.message }, 500);
+    }
+
+    return c.json({ templates: data ?? [] });
+  } catch (err) {
+    console.error("getReportTemplates error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const upsertReportTemplateHandler = async (c: AppContext) => {
+  try {
+    const reportType = c.req.param("reportType");
+    if (!reportType) return c.json({ error: "reportType is required" }, 400);
+
+    const json = await c.req.json().catch(() => ({}));
+    if (!json.templateContent) {
+      return c.json({ error: "templateContent is required" }, 400);
+    }
+
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    const { data, error } = await supabase
+      .from("report_templates")
+      .upsert(
+        {
+          organization_id: profile.organization_id,
+          report_type: reportType,
+          template_content: json.templateContent,
+        },
+        { onConflict: "organization_id,report_type" },
+      )
+      .select("id, report_type, template_content, updated_at")
+      .single();
+
+    if (error) {
+      return c.json({ error: error.message }, 500);
+    }
+
+    return c.json({ message: "Template saved", template: data });
+  } catch (err) {
+    console.error("upsertReportTemplate error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+// ============================================
+// Staff Management
+// ============================================
+export const listStaffHandler = async (c: AppContext) => {
+  try {
+    const supabase = getSupabase(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "No organization linked" }, 404);
+    }
+
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, username, first_name, last_name, phone, salary, role, change_password_on_login, created_at")
+      .eq("organization_id", profile.organization_id)
+      .eq("role", "staff")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      return c.json({ error: error.message }, 500);
+    }
+
+    return c.json({ staff: data ?? [] });
+  } catch (err) {
+    console.error("listStaff error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const deleteStaffHandler = async (c: AppContext) => {
+  try {
+    const staffId = c.req.param("staffId");
+    if (!staffId) return c.json({ error: "staffId is required" }, 400);
+
+    const adminSupabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+
+    // Verify caller and target are in the same org
+    const { data: callerProfile } = await adminSupabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    const { data: targetProfile } = await adminSupabase
+      .from("profiles")
+      .select("organization_id, role")
+      .eq("id", staffId)
+      .single();
+
+    if (!callerProfile?.organization_id || !targetProfile) {
+      return c.json({ error: "Staff member not found" }, 404);
+    }
+
+    if (callerProfile.organization_id !== targetProfile.organization_id) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+
+    if (targetProfile.role !== "staff") {
+      return c.json({ error: "Can only delete staff accounts" }, 400);
+    }
+
+    // Delete the auth user (cascade deletes the profile)
+    const { error } = await adminSupabase.auth.admin.deleteUser(staffId);
+
+    if (error) {
+      console.error("deleteStaff: auth error", error);
+      return c.json({ error: error.message ?? "Unable to delete staff" }, 500);
+    }
+
+    return c.json({ message: "Staff member deleted successfully" });
+  } catch (err) {
+    console.error("deleteStaff error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};

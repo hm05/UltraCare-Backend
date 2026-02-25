@@ -1,36 +1,44 @@
-import express, { Request, Response, NextFunction } from "express";
-import * as Sentry from "@sentry/cloudflare";
-import { getSupabase } from "./db";
+import { Hono } from "hono";
+import { prettyJSON } from "hono/pretty-json";
+import type { AppBindings } from "./types/app";
+import apiRoutes from "./routes";
 
-const app = express();
+const app = new Hono<AppBindings>();
 
-// Middleware
-app.use(express.json());
+app.use("*", prettyJSON());
 
-// Routes
-app.get("/health", (_req: Request, res: Response) => {
-  res.json({ status: "OK" });
+/** 
+ * Health-check endpoint
+ */
+app.get("/api/health", (c) => {
+  return c.json({ message: "Welcome to UltraCare", status: "ok" });
 });
 
-app.get("/patients", async (_req, res) => {
-  const db = getSupabase(process.env as any);
-
-  const { data, error } = await db
-    .from("patients")
-    .select("*");
-
-  if (error) throw error;
-
-  res.json(data);
+/**
+ * Debug sentry endpoint
+ */
+app.get("/api/debug-sentry", () => {
+  throw new Error("Debug Sentry error");
 });
 
-app.use(async (err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Error:", err);
+/**
+ * All API routes
+ */
+app.route("/", apiRoutes);
 
-  Sentry.captureException(err);
-  await Sentry.flush(2000); // wait up to 2s to send event
+/**
+ * Error handler
+ */
+app.onError((err, c) => {
+  console.error(err);
 
-  res.status(500).json({ error: "Internal Server Error" });
+  return c.json(
+    {
+      error: "Internal Server Error",
+      message: c.env?.APP_ENV === "dev" ? err.message : undefined,
+    },
+    500,
+  );
 });
 
 export default app;
