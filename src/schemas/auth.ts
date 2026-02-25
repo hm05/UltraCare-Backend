@@ -19,6 +19,27 @@ export const registerSchema = z.object({
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 
+export const organizationSetupSchema = z.object({
+  organizationName: z.string().min(1, "Organization name is required"),
+  organizationAddress: z.string().optional(),
+  organizationPhone: z.string().optional(),
+  organizationEmail: z.string().email("Invalid organization email").optional(),
+  registrationNumber: z.string().optional(),
+  website: z.string().optional(),
+  pricing: z
+    .object({
+      xrayPrice: z.coerce.number().nonnegative().optional(),
+      ctPrice: z.coerce.number().nonnegative().optional(),
+      mriPrice: z.coerce.number().nonnegative().optional(),
+      sonographyPrice: z.coerce.number().nonnegative().optional(),
+      obsSonographyPrice: z.coerce.number().nonnegative().optional(),
+      defaultPrice: z.coerce.number().nonnegative().optional(),
+    })
+    .optional(),
+});
+
+export type OrganizationSetupInput = z.infer<typeof organizationSetupSchema>;
+
 export const createStaffSchema = z.object({
   username: z
     .string()
@@ -35,6 +56,7 @@ export const createStaffSchema = z.object({
   lastName: z.string().min(1, "Last name is required"),
   phone: z.string().optional(),
   salary: z.coerce.number().nonnegative("Salary cannot be negative").optional(),
+  changePasswordOnLogin: z.boolean().optional().default(false),
 });
 
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;
@@ -71,4 +93,3 @@ export const resetPasswordSchema = z
   );
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
-

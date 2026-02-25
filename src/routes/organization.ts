@@ -3,36 +3,70 @@ import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
 import { doctorOnly } from "../middleware/role";
 import {
-  getOrganizationPricingHandler,
-  upsertOrganizationPricingHandler,
-  getOrgDashboardHandler,
+  getOrganizationInfoHandler,
+  updateOrganizationInfoHandler,
+  getPricingHandler,
+  updatePricingHandler,
+  getOrganizationDashboardHandler,
+  getReportTemplatesHandler,
+  upsertReportTemplateHandler,
+  listStaffHandler,
+  deleteStaffHandler,
 } from "../controllers/organizationController";
 
 const organizationRoutes = new Hono<AppBindings>();
 
-// Doctor/Admin: view current organization pricing (for prefill on staff case creation)
-organizationRoutes.get(
-  "/organization/settings/pricing",
-  authMiddleware,
+// All routes require authentication
+organizationRoutes.use("/*", authMiddleware);
+
+// Organization info
+organizationRoutes.get("/organization/info", getOrganizationInfoHandler);
+organizationRoutes.put(
+  "/organization/info",
   doctorOnly,
-  getOrganizationPricingHandler,
+  updateOrganizationInfoHandler,
 );
 
-// Doctor/Admin: update organization default pricing
+// Pricing settings
+organizationRoutes.get(
+  "/organization/settings/pricing",
+  doctorOnly,
+  getPricingHandler,
+);
 organizationRoutes.put(
   "/organization/settings/pricing",
-  authMiddleware,
   doctorOnly,
-  upsertOrganizationPricingHandler,
+  updatePricingHandler,
 );
 
-// Doctor/Admin: organization financial dashboard
+// Organization dashboard
 organizationRoutes.get(
   "/organization/dashboard",
-  authMiddleware,
   doctorOnly,
-  getOrgDashboardHandler,
+  getOrganizationDashboardHandler,
+);
+
+// Report templates
+organizationRoutes.get(
+  "/organization/templates",
+  getReportTemplatesHandler,
+);
+organizationRoutes.put(
+  "/organization/templates/:reportType",
+  doctorOnly,
+  upsertReportTemplateHandler,
+);
+
+// Staff management
+organizationRoutes.get(
+  "/organization/staff",
+  doctorOnly,
+  listStaffHandler,
+);
+organizationRoutes.delete(
+  "/organization/staff/:staffId",
+  doctorOnly,
+  deleteStaffHandler,
 );
 
 export default organizationRoutes;
-

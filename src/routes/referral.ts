@@ -8,26 +8,35 @@ import {
     getReferralReport,
     exportReferralDoctorPDF,
     exportReferralDashboard,
+    deleteReferralDoctor,
 } from "../controllers/referralController";
 
-const referral = new Hono<AppBindings>();
+const referralRoutes = new Hono<AppBindings>();
 
-// Protect all referral routes with authentication and doctor role
-referral.use("*", authMiddleware, doctorOnly);
+// All routes require authentication + doctor role
+referralRoutes.use("/*", authMiddleware);
 
-// Register or update a referral doctor
-referral.post("/referral/doctors", registerReferralDoctor);
+referralRoutes.post("/referral/doctors", doctorOnly, registerReferralDoctor);
+referralRoutes.get("/referral/doctors", doctorOnly, listReferralDoctors);
+referralRoutes.get(
+    "/referral/doctors/:doctorId/report",
+    doctorOnly,
+    getReferralReport,
+);
+referralRoutes.get(
+    "/referral/doctors/:doctorId/export/pdf",
+    doctorOnly,
+    exportReferralDoctorPDF,
+);
+referralRoutes.delete(
+    "/referral/doctors/:doctorId",
+    doctorOnly,
+    deleteReferralDoctor,
+);
+referralRoutes.get(
+    "/referral/dashboard/export",
+    doctorOnly,
+    exportReferralDashboard,
+);
 
-// List all referral doctors (sorted by patient count)
-referral.get("/referral/doctors", listReferralDoctors);
-
-// Get referral report for a specific doctor
-referral.get("/referral/doctors/:doctorId/report", getReferralReport);
-
-// Export individual doctor PDF
-referral.get("/referral/doctors/:doctorId/export/pdf", exportReferralDoctorPDF);
-
-// Export referral dashboard summary (PDF or Excel)
-referral.get("/referral/dashboard/export", exportReferralDashboard);
-
-export default referral;
+export default referralRoutes;

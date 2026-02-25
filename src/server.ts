@@ -1,7 +1,10 @@
 import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
 import * as Sentry from "@sentry/node"
 import app from "./app";
 import "dotenv/config"
+import { readFileSync, existsSync } from "fs";
+import { resolve } from "path";
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
@@ -32,6 +35,26 @@ process.on("unhandledRejection", (err) => {
   Sentry.captureException(err);
 });
 
+// Serve the built React frontend as static files
+const FRONTEND_DIST = resolve(import.meta.dirname, "../../UltraCare-Frontend/dist");
+const frontendExists = existsSync(FRONTEND_DIST);
+
+if (frontendExists) {
+  // Serve static assets (JS, CSS, images, etc.)
+  app.use("/*", serveStatic({ root: FRONTEND_DIST }));
+
+  // SPA fallback: for any non-API GET request that didn't match a static file,
+  // serve index.html so React Router handles the route
+  const indexHtml = readFileSync(resolve(FRONTEND_DIST, "index.html"), "utf-8");
+  app.get("*", (c) => {
+    return c.html(indexHtml);
+  });
+
+  console.log(`📦 Serving frontend from ${FRONTEND_DIST}`);
+} else {
+  console.log("⚠️  Frontend dist/ not found — run 'npm run build' in UltraCare-Frontend for production mode");
+}
+
 const server = serve({
   fetch: (req) =>
     app.fetch(req, {
@@ -50,4 +73,5 @@ const server = serve({
   port: PORT,
 });
 
-console.log(`🚀 Local server running on http://${IP}:${PORT}`);
+console.log(`🚀 Server running on http://${IP}:${PORT}`);
+

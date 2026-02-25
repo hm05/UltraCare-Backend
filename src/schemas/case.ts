@@ -19,38 +19,42 @@ export const paymentModeEnum = z.enum([
 export const patientBaseSchema = z.object({
   name: z.string().min(1, "Patient name is required"),
   sex: z.enum(["Male", "Female", "Other"]),
-  dateOfBirth: z.string().optional(), // ISO date string
+  dateOfBirth: z.string().optional(),
   ageYears: z.coerce.number().int().min(0).max(150).optional(),
   ageMonths: z.coerce.number().int().min(0).max(11).optional(),
-  address: z.string().min(1, "Address is required"),
+  addressLine1: z.string().min(1, "Address line 1 is required"),
+  addressLine2: z.string().optional(),
+  addressLine3: z.string().optional(),
+  area: z.string().optional(),
+  city: z.string().optional(),
   pincode: z.string().optional(),
-  guardianName: z.string().min(1, "Spouse / Father name is required"),
+  guardianName: z.string().min(1, "Husband / Guardian name is required"),
   phone: z.string().min(5, "Phone number seems too short"),
-  // Female-specific fields (sonography)
+  alternatePhone: z.string().optional(),
+  // Female-specific fields
   numberOfBoys: z.coerce.number().int().min(0).optional(),
   numberOfGirls: z.coerce.number().int().min(0).optional(),
-  lmp: z.string().optional(), // Last Menstrual Period — ISO date
-  lastIntercourseDate: z.string().optional(), // ISO date
+  lmp: z.string().optional(),
+  pregnancyWeeks: z.coerce.number().int().min(0).optional(),
+  pregnancyDays: z.coerce.number().int().min(0).max(6).optional(),
 });
 
 export type PatientBaseInput = z.infer<typeof patientBaseSchema>;
 
 export const createCaseSchema = z
   .object({
-    // If provided, we will link to an existing patient.
     patientId: z.string().uuid().optional(),
-    // Otherwise, we will create a new patient with this data.
     patient: patientBaseSchema.optional(),
     serviceType: serviceTypeEnum,
     referredBy: z.string().min(1, "Referred by is required"),
-    attendingStaff: z.string().optional(), // Selected from dropdown, free text
-    // If omitted, backend will fall back to organization defaults.
+    attendingStaff: z.string().optional(),
     amount: z
       .coerce
       .number()
       .nonnegative("Amount must be zero or positive")
       .optional(),
     paymentMode: paymentModeEnum,
+    caseDate: z.string().optional(), // ISO date, defaults to now
   })
   .refine(
     (data) => !!data.patientId || !!data.patient,
@@ -62,17 +66,29 @@ export const createCaseSchema = z
 
 export type CreateCaseInput = z.infer<typeof createCaseSchema>;
 
+export const editCaseSchema = z.object({
+  serviceType: serviceTypeEnum.optional(),
+  referredBy: z.string().min(1).optional(),
+  attendingStaff: z.string().optional(),
+  amount: z.coerce.number().nonnegative().optional(),
+  paymentMode: paymentModeEnum.optional(),
+});
+
+export type EditCaseInput = z.infer<typeof editCaseSchema>;
+
 export const logVisitSchema = z.object({
-  // Optional explicit visit date; if omitted we use "now"
-  visitDate: z.string().datetime().optional(),
+  visitDate: z.string().optional(),
   notes: z.string().max(2000).optional(),
+  amount: z.coerce.number().nonnegative("Amount must be zero or positive").optional(),
+  paymentMode: paymentModeEnum.optional(),
 });
 
 export type LogVisitInput = z.infer<typeof logVisitSchema>;
 
 export const createReportSchema = z.object({
-  type: serviceTypeEnum, // Sonography / C.T. / M.R.I. / X-Ray / etc.
+  type: serviceTypeEnum,
   content: z.string().min(1, "Report content is required"),
+  description: z.string().optional(),
 });
 
 export type CreateReportInput = z.infer<typeof createReportSchema>;
@@ -81,12 +97,13 @@ export const patientSearchQuerySchema = z
   .object({
     q: z.string().min(1).optional(),
     phone: z.string().min(3).optional(),
+    caseNumber: z.string().optional(),
   })
   .refine(
-    (data) => !!data.q || !!data.phone,
+    (data) => !!data.q || !!data.phone || !!data.caseNumber,
     {
       path: ["q"],
-      message: "Provide at least a name fragment or phone number",
+      message: "Provide at least a name, phone number, or case number",
     },
   );
 

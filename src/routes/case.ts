@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
-import { staffOnly, doctorOnly } from "../middleware/role";
+import { doctorOnly } from "../middleware/role";
 import {
   createCaseHandler,
+  editCaseHandler,
+  deleteCaseHandler,
   logVisitHandler,
   createReportHandler,
   doctorDailyCasesHandler,
@@ -18,70 +20,53 @@ import {
 
 const caseRoutes = new Hono<AppBindings>();
 
-// Staff: create a new case (either for a new patient or an existing one)
-caseRoutes.post("/cases", authMiddleware, staffOnly, createCaseHandler);
+// All routes require authentication
+caseRoutes.use("/*", authMiddleware);
 
-// Staff: log a repeat visit for an existing case
-caseRoutes.post(
-  "/cases/:caseId/visits",
-  authMiddleware,
-  staffOnly,
-  logVisitHandler,
-);
+// Create case — now accessible by both doctor and staff (access check in controller)
+caseRoutes.post("/cases", createCaseHandler);
 
-// Doctor: add a diagnostic report for a case
-caseRoutes.post(
-  "/cases/:caseId/reports",
-  authMiddleware,
-  doctorOnly,
-  createReportHandler,
-);
+// Edit case — accessible by both doctor and staff
+caseRoutes.put("/cases/:caseId", editCaseHandler);
 
-// Doctor: export a report (HTML for PDF + Markdown)
+// Delete case — doctor only (soft delete)
+caseRoutes.delete("/cases/:caseId", doctorOnly, deleteCaseHandler);
+
+// Log visit — staff operation primarily but anyone authenticated can do it
+caseRoutes.post("/cases/:caseId/visits", logVisitHandler);
+
+// Reports — doctor only for creation and modification
+caseRoutes.post("/cases/:caseId/reports", doctorOnly, createReportHandler);
+
+// Report exports
 caseRoutes.get(
   "/cases/:caseId/reports/:reportId/export/html",
-  authMiddleware,
   doctorOnly,
   exportReportHtmlHandler,
 );
-
 caseRoutes.get(
   "/cases/:caseId/reports/:reportId/export/md",
-  authMiddleware,
   doctorOnly,
   exportReportMarkdownHandler,
 );
-
-// Doctor dashboard: list daily cases with patient info
-caseRoutes.get(
-  "/doctor/daily-cases",
-  authMiddleware,
-  doctorOnly,
-  doctorDailyCasesHandler,
-);
-
-// Print patient report
 caseRoutes.get(
   "/cases/:caseId/reports/:reportId/print",
-  authMiddleware,
   printPatientReport,
 );
 
-// Update report image (doctor only)
+// Report image/description updates — doctor only
 caseRoutes.patch(
   "/cases/:caseId/reports/:reportId/image",
-  authMiddleware,
   doctorOnly,
   updateReportImage,
 );
-
-// Update report description (doctor only)
 caseRoutes.patch(
   "/cases/:caseId/reports/:reportId/description",
-  authMiddleware,
   doctorOnly,
   updateReportDescription,
 );
 
-export default caseRoutes;
+// Doctor daily cases
+caseRoutes.get("/doctor/daily-cases", doctorOnly, doctorDailyCasesHandler);
 
+export default caseRoutes;

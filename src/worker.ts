@@ -15,6 +15,7 @@ export default Sentry.withSentry(
   },
   {
     async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+      Sentry.captureMessage("Something failed", "error");
       console.log("User triggered test log", { action: "test_log" });
       console.warn("Something odd happened");
       console.error("Something failed");

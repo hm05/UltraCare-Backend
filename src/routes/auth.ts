@@ -1,37 +1,33 @@
 import { Hono } from "hono";
 import type { AppBindings } from "../types/app";
-import { rateLimitRegister, rateLimitLogin } from "../middleware/rateLimit";
 import { authMiddleware } from "../middleware/auth";
+import { rateLimitLogin, rateLimitRegister } from "../middleware/rateLimit";
 import { doctorOnly } from "../middleware/role";
 import {
   loginHandler,
   registerHandler,
-  staffLoginHandler,
-  createStaffHandler,
+  organizationSetupHandler,
   staffForgotPasswordHandler,
   adminResetPasswordHandler,
+  staffLoginHandler,
+  createStaffHandler,
 } from "../controllers/authController";
 
 const authRoutes = new Hono<AppBindings>();
 
+// Public routes (rate limited)
 authRoutes.post("/login", rateLimitLogin, loginHandler);
 authRoutes.post("/register", rateLimitRegister, registerHandler);
-
-// Staff login with username (no auth required)
 authRoutes.post("/staff/login", rateLimitLogin, staffLoginHandler);
-
-// Staff side: trigger email-based password reset
 authRoutes.post("/staff/forgot-password", staffForgotPasswordHandler);
 
-// Doctor/Admin side: authenticated + role-restricted hard reset
+// Protected routes
 authRoutes.post(
-  "/admin/reset-password",
+  "/organization/setup",
   authMiddleware,
-  doctorOnly,
-  adminResetPasswordHandler,
+  organizationSetupHandler,
 );
 
-// Doctor/Admin: create a new staff user under their organization
 authRoutes.post(
   "/staff/create",
   authMiddleware,
@@ -39,5 +35,11 @@ authRoutes.post(
   createStaffHandler,
 );
 
-export default authRoutes;
+authRoutes.post(
+  "/admin/reset-password",
+  authMiddleware,
+  doctorOnly,
+  adminResetPasswordHandler,
+);
 
+export default authRoutes;

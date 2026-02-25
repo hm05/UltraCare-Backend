@@ -7,20 +7,28 @@ const app = new Hono<AppBindings>();
 
 app.use("*", prettyJSON());
 
-app.get("/", (c) => {
-  return c.json({ message: "Welcome to UltraCare" });
+/** 
+ * Health-check endpoint
+ */
+app.get("/api/health", (c) => {
+  return c.json({ message: "Welcome to UltraCare", status: "ok" });
 });
 
-app.get("/health", (c) => {
-  return c.json({ status: "ok" });
-});
-
-app.get("/debug-sentry", () => {
+/**
+ * Debug sentry endpoint
+ */
+app.get("/api/debug-sentry", () => {
   throw new Error("Debug Sentry error");
 });
 
+/**
+ * All API routes
+ */
 app.route("/", apiRoutes);
 
+/**
+ * Error handler
+ */
 app.onError((err, c) => {
   console.error(err);
 

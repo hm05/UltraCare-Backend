@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
-import { staffOnly, doctorOnly } from "../middleware/role";
+import { doctorOnly } from "../middleware/role";
 import {
   patientSearchHandler,
   patientChronologyHandler,
@@ -9,21 +9,17 @@ import {
 
 const patientRoutes = new Hono<AppBindings>();
 
-// Staff: search patient by name / phone when creating or reusing a case
-patientRoutes.get(
-  "/patients/search",
-  authMiddleware,
-  staffOnly,
-  patientSearchHandler,
-);
+// All routes require authentication
+patientRoutes.use("/*", authMiddleware);
 
-// Doctor: view full medical + billing chronology for a patient
+// Search patients — now accessible by both doctor and staff
+patientRoutes.get("/patients/search", patientSearchHandler);
+
+// Patient chronology — doctor only
 patientRoutes.get(
   "/patients/:patientId/chronology",
-  authMiddleware,
   doctorOnly,
   patientChronologyHandler,
 );
 
 export default patientRoutes;
-

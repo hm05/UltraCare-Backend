@@ -4,6 +4,7 @@ export const createReferralDoctorSchema = z.object({
   doctorName: z.string().min(1, "Doctor name is required"),
   hospitalName: z.string().min(1, "Hospital name is required"),
   designation: z.string().optional(),
+  phone: z.string().optional(),
   referralPercentage: z
     .coerce
     .number()
@@ -17,6 +18,7 @@ export const updateReferralDoctorSchema = z.object({
   doctorName: z.string().min(1).optional(),
   hospitalName: z.string().min(1).optional(),
   designation: z.string().optional(),
+  phone: z.string().optional(),
   referralPercentage: z
     .coerce
     .number()

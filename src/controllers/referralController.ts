@@ -35,7 +35,7 @@ export const registerReferralDoctor = async (c: AppContext) => {
             return validationErrorResponse(c, parsed.error);
         }
 
-        const { doctorName, hospitalName, designation, referralPercentage } = parsed.data;
+        const { doctorName, hospitalName, designation, phone, referralPercentage } = parsed.data;
         const supabase = getSupabase(c.env);
         const user = c.get("user");
 
@@ -65,6 +65,7 @@ export const registerReferralDoctor = async (c: AppContext) => {
                 .from("referral_doctors")
                 .update({
                     designation,
+                    phone: phone ?? null,
                     referral_percentage: referralPercentage,
                     updated_at: new Date().toISOString(),
                 })
@@ -90,6 +91,7 @@ export const registerReferralDoctor = async (c: AppContext) => {
                     doctor_name: doctorName,
                     hospital_name: hospitalName,
                     designation,
+                    phone: phone ?? null,
                     referral_percentage: referralPercentage,
                 })
                 .select()
@@ -481,6 +483,35 @@ export const exportReferralDashboard = async (c: AppContext) => {
         }
     } catch (err) {
         console.error("exportReferralDashboard handler error:", err);
+        return c.json({ error: "Internal Server Error" }, 500);
+    }
+};
+
+/**
+ * Delete a referral doctor from the organization
+ */
+export const deleteReferralDoctor = async (c: AppContext) => {
+    try {
+        const doctorId = c.req.param("doctorId");
+        if (!doctorId) return c.json({ error: "doctorId is required" }, 400);
+
+        const supabase = getSupabase(c.env);
+
+        const { data, error } = await supabase
+            .from("referral_doctors")
+            .delete()
+            .eq("id", doctorId)
+            .select("id, doctor_name")
+            .single();
+
+        if (error || !data) {
+            console.error("deleteReferralDoctor error:", error);
+            return c.json({ error: error?.message ?? "Unable to delete referral doctor" }, 500);
+        }
+
+        return c.json({ message: "Referral doctor deleted", doctor: data });
+    } catch (err) {
+        console.error("deleteReferralDoctor handler error:", err);
         return c.json({ error: "Internal Server Error" }, 500);
     }
 };
