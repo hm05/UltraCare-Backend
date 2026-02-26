@@ -1,7 +1,8 @@
 import type { Context } from "hono";
 import Handlebars from "handlebars";
 import type { AppBindings } from "../types/app";
-import { getSupabase } from "../db";
+import { getSupabase, getSupabaseAdmin } from "../db";
+import { sendMail } from "../utils/mailer";
 
 type AppContext = Context<AppBindings>;
 
@@ -12,106 +13,106 @@ const htmlTemplateSource = `<!DOCTYPE html>
     <title>Diagnostic Report - {{patient.name}}</title>
     <style>
       body {
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-          sans-serif;
-        margin: 24px;
-        color: #111827;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        margin: 40px auto;
+        max-width: 800px;
+        color: #1a1a1a;
+        line-height: 1.5;
       }
-      h1,
-      h2,
-      h3 {
-        margin: 0 0 8px;
+      .header {
+        border-bottom: 2px solid #e5e7eb;
+        padding-bottom: 20px;
+        margin-bottom: 30px;
       }
-      .section {
-        margin-bottom: 20px;
-      }
-      .label {
-        font-weight: 600;
-      }
-      table {
-        border-collapse: collapse;
-        width: 100%;
-      }
-      td {
-        padding: 4px 8px;
-        vertical-align: top;
+      h1 { margin: 0 0 4px; font-size: 28px; font-weight: 700; color: #111827; }
+      .meta { font-size: 14px; color: #6b7280; margin: 0; }
+      h2 { margin: 24px 0 12px; font-size: 18px; color: #374151; border-bottom: 1px solid #f3f4f6; padding-bottom: 6px; }
+      h3 { margin: 16px 0 8px; font-size: 16px; color: #4b5563; }
+      table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 15px; }
+      td { padding: 8px 12px; vertical-align: top; border-bottom: 1px solid #f9fafb; }
+      .label { font-weight: 600; width: 35%; color: #4b5563; }
+      .content-block { background: #f9fafb; padding: 16px; border-radius: 6px; margin-bottom: 16px; border: 1px solid #f3f4f6; }
+      .report-item { margin-bottom: 20px; }
+      .signature { margin-top: 60px; padding-top: 20px; border-top: 1px dashed #d1d5db; display: inline-block; min-width: 250px; }
+      @media print {
+        body { margin: 0; padding: 20px; }
+        .content-block { border: 1px solid #e5e7eb; }
       }
     </style>
   </head>
   <body>
-    <h1>Diagnostic Report</h1>
-    <p>Generated at: {{generatedAt}}</p>
+    <div class="header">
+      <h1>Diagnostic Report</h1>
+      <p class="meta">Generated: {{generatedAt}}</p>
+    </div>
 
-    <div class="section">
-      <h2>Patient Information</h2>
+    <h2>Patient Information</h2>
+    <table>
+      <tr><td class="label">Name</td><td>{{patient.name}}</td></tr>
+      <tr><td class="label">Age</td><td>{{patient.age}}</td></tr>
+      <tr><td class="label">Address</td><td>{{patient.address}}</td></tr>
+      <tr><td class="label">Guardian</td><td>{{patient.guardian_name}}</td></tr>
+      <tr><td class="label">Phone</td><td>{{patient.phone}}</td></tr>
+    </table>
+
+    <h2>Case Details</h2>
+    <table>
+      <tr><td class="label">Case Number</td><td>{{case.id}}</td></tr>
+      <tr><td class="label">Service Type</td><td>{{case.service_type}}</td></tr>
+      <tr><td class="label">Referred By</td><td>{{case.referred_by}}</td></tr>
+      <tr><td class="label">Case Date</td><td>{{case.created_at}}</td></tr>
+    </table>
+
+    <h2>Primary Report</h2>
+    <div class="report-item content-block">
+      <h3>{{report.type}}</h3>
+      <div style="white-space: pre-wrap;">{{report.content}}</div>
+      {{#if report.description}}
+        <p class="meta" style="margin-top:12px;">Notes: {{report.description}}</p>
+      {{/if}}
+      {{#if report.image_url}}
+        <img src="{{report.image_url}}" alt="Report Image" style="max-width:100%; margin-top:16px; border-radius:4px; border:1px solid #e5e7eb;" />
+      {{/if}}
+      <p class="meta" style="margin-top:12px;">Logged: {{report.created_at}}</p>
+    </div>
+
+    {{#if allReports.length}}
+      <h2>Additional Reports</h2>
+      {{#each allReports}}
+        <div class="report-item content-block">
+          <h3>{{type}}</h3>
+          <div style="white-space: pre-wrap;">{{content}}</div>
+          {{#if description}}
+            <p class="meta" style="margin-top:12px;">Notes: {{description}}</p>
+          {{/if}}
+          <p class="meta" style="margin-top:12px;">Logged: {{created_at}}</p>
+        </div>
+      {{/each}}
+    {{/if}}
+
+    {{#if documents.length}}
+      <h2>Attached Documents</h2>
       <table>
+        {{#each documents}}
         <tr>
-          <td class="label">Name</td>
-          <td>{{patient.name}}</td>
+          <td class="label">{{file_name}}</td>
+          <td>{{notes}} <br/><span class="meta">{{created_at}}</span></td>
         </tr>
-        <tr>
-          <td class="label">Age</td>
-          <td>{{patient.age}}</td>
-        </tr>
-        <tr>
-          <td class="label">Address</td>
-          <td>{{patient.address}}</td>
-        </tr>
-        <tr>
-          <td class="label">Guardian</td>
-          <td>{{patient.guardian_name}}</td>
-        </tr>
-        <tr>
-          <td class="label">Phone</td>
-          <td>{{patient.phone}}</td>
-        </tr>
+        {{/each}}
       </table>
-    </div>
-
-    <div class="section">
-      <h2>Case Details</h2>
-      <table>
-        <tr>
-          <td class="label">Service Type</td>
-          <td>{{case.service_type}}</td>
-        </tr>
-        <tr>
-          <td class="label">Referred By</td>
-          <td>{{case.referred_by}}</td>
-        </tr>
-        <tr>
-          <td class="label">Amount</td>
-          <td>{{case.amount}}</td>
-        </tr>
-        <tr>
-          <td class="label">Payment Mode</td>
-          <td>{{case.payment_mode}}</td>
-        </tr>
-        <tr>
-          <td class="label">Case Created At</td>
-          <td>{{case.created_at}}</td>
-        </tr>
-      </table>
-    </div>
-
-    <div class="section">
-      <h2>Report</h2>
-      <h3>Type: {{report.type}}</h3>
-      <p>{{report.content}}</p>
-    </div>
+    {{/if}}
 
     {{#if doctor}}
-    <div class="section">
-      <h2>Doctor</h2>
-      <p>{{doctor.name}} ({{doctor.email}})</p>
+    <div class="signature">
+      <strong>{{doctor.name}}</strong><br/>
+      <span class="meta">{{doctor.email}}</span>
     </div>
     {{/if}}
   </body>
 </html>`;
 
 const markdownTemplateSource = `# Diagnostic Report - {{patient.name}}
-
-Generated at: {{generatedAt}}
+Generated: {{generatedAt}}
 
 ## Patient Information
 - **Name**: {{patient.name}}
@@ -121,21 +122,35 @@ Generated at: {{generatedAt}}
 - **Phone**: {{patient.phone}}
 
 ## Case Details
+- **Case Number**: {{case.id}}
 - **Service Type**: {{case.service_type}}
 - **Referred By**: {{case.referred_by}}
-- **Amount**: {{case.amount}}
-- **Payment Mode**: {{case.payment_mode}}
-- **Case Created At**: {{case.created_at}}
+- **Case Date**: {{case.created_at}}
 
-## Report
-- **Type**: {{report.type}}
-
+## Primary Report: {{report.type}}
 {{report.content}}
+*Logged: {{report.created_at}}*
+
+{{#if allReports.length}}
+## Additional Reports
+{{#each allReports}}
+### {{type}}
+{{content}}
+*Logged: {{created_at}}*
+{{/each}}
+{{/if}}
+
+{{#if documents.length}}
+## Documents
+{{#each documents}}
+- **{{file_name}}**: {{notes}} (*{{created_at}}*)
+{{/each}}
+{{/if}}
 
 {{#if doctor}}
-## Doctor
-- **Name**: {{doctor.name}}
-- **Email**: {{doctor.email}}
+---
+**Doctor Setup**
+{{doctor.name}} ({{doctor.email}})
 {{/if}}
 `;
 
@@ -153,8 +168,21 @@ async function loadReportContext(c: AppContext) {
     };
   }
 
-  const supabase = getSupabase(c.env);
+  const supabase = getSupabaseAdmin(c.env);
   const user = c.get("user");
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("organization_id")
+    .eq("id", user.id)
+    .single();
+
+  if (!profile?.organization_id) {
+    return {
+      context: null,
+      errorResponse: c.json({ error: "Organization not found" }, 403),
+    };
+  }
 
   const { data, error } = await supabase
     .from("case_reports")
@@ -164,8 +192,10 @@ async function loadReportContext(c: AppContext) {
       type,
       content,
       created_at,
-      case:cases (
+      case:cases!inner(
         id,
+        case_number,
+        organization_id,
         service_type,
         referred_by,
         amount,
@@ -174,8 +204,11 @@ async function loadReportContext(c: AppContext) {
         patient:patients (
           id,
           name,
-          age,
-          address,
+          age_years,
+          age_months,
+          address_line_1,
+          city,
+          pincode,
           guardian_name,
           phone
         )
@@ -185,6 +218,15 @@ async function loadReportContext(c: AppContext) {
     .eq("id", reportId)
     .eq("case_id", caseId)
     .single();
+
+  // Supabase post-filtering check due to join table constraints
+  const rawCase: any = data?.case;
+  if (rawCase && !Array.isArray(rawCase) && rawCase.organization_id !== profile.organization_id) {
+    return {
+      context: null,
+      errorResponse: c.json({ error: "Report not found" }, 404),
+    };
+  }
 
   if (error || !data || !data.case) {
     console.error("loadReportContext error:", error);
@@ -208,13 +250,43 @@ async function loadReportContext(c: AppContext) {
     };
   }
 
+  // Compute fallback fields for templates
+  patientData.age = patientData.age || `${patientData.age_years ?? ""}y ${patientData.age_months ?? ""}m`.trim();
+  patientData.address = patientData.address || [patientData.address_line_1, patientData.city, patientData.pincode].filter(Boolean).join(", ");
+
   const { data: doctorProfile } = await supabase
     .from("profiles")
-    .select("full_name")
+    .select("first_name, last_name")
     .eq("id", user.id)
     .maybeSingle();
 
-  const generatedAt = new Date().toISOString();
+  const doctorName = doctorProfile
+    ? `${doctorProfile.first_name || ''} ${doctorProfile.last_name || ''}`.trim() || "Doctor"
+    : "Doctor";
+
+  // Also fetch OTHER reports for the case
+  const { data: allReports } = await supabase
+    .from("case_reports")
+    .select("id, type, content, description, image_url, created_at")
+    .eq("case_id", caseId)
+    .order("created_at", { ascending: false });
+
+  // Fetch report documents
+  const { data: documents } = await supabase
+    .from("report_documents")
+    .select("id, file_url, file_name, file_type, notes, created_at")
+    .eq("case_id", caseId)
+    .order("created_at", { ascending: false });
+
+  // Beautified timestamps
+  const formatDateTime = (dateStr: string) => {
+    return new Date(dateStr).toLocaleString('en-US', {
+      year: 'numeric', month: 'long', day: 'numeric',
+      hour: '2-digit', minute: '2-digit'
+    });
+  };
+
+  const generatedAt = formatDateTime(new Date().toISOString());
 
   const context = {
     generatedAt,
@@ -222,26 +294,28 @@ async function loadReportContext(c: AppContext) {
       id: data.id,
       type: data.type,
       content: data.content,
-      created_at: data.created_at,
+      created_at: formatDateTime(data.created_at),
     },
+    allReports: (allReports || []).map(r => ({
+      ...r,
+      created_at: formatDateTime(r.created_at)
+    })),
+    documents: (documents || []).map(d => ({
+      ...d,
+      created_at: formatDateTime(d.created_at)
+    })),
     case: {
-      id: caseData.id,
+      id: caseData.case_number,
       service_type: caseData.service_type,
       referred_by: caseData.referred_by,
-      amount: caseData.amount,
-      payment_mode: caseData.payment_mode,
-      created_at: caseData.created_at,
+      created_at: formatDateTime(caseData.created_at),
+      // Removed payment info so templates naturally ignore them
     },
     patient: patientData,
-    doctor: doctorProfile
-      ? {
-        name: doctorProfile.full_name ?? "Doctor",
-        email: user.email ?? "",
-      }
-      : {
-        name: "Doctor",
-        email: user.email ?? "",
-      },
+    doctor: {
+      name: doctorName,
+      email: user.email ?? "",
+    }
   };
 
   return { context, errorResponse: null as Response | null };
@@ -264,6 +338,32 @@ export const exportReportHtmlHandler = async (c: AppContext) => {
       "Content-Disposition": `attachment; filename="${filename}"`,
     },
   });
+};
+
+export const emailReportHandler = async (c: AppContext) => {
+  const { context, errorResponse } = await loadReportContext(c);
+
+  if (!context || errorResponse) {
+    return errorResponse || c.json({ error: "Unknown error" }, 500);
+  }
+
+  const json = await c.req.json().catch(() => ({}));
+  const toEmail = json.email;
+
+  if (!toEmail || typeof toEmail !== 'string') {
+    return c.json({ error: "Destination email is required" }, 400);
+  }
+
+  const html = htmlTemplate(context);
+  const subject = `Diagnostic Report for ${context.patient.name}`;
+
+  try {
+    await sendMail(c.env, toEmail, subject, html);
+    return c.json({ message: "Email sent successfully" });
+  } catch (err: any) {
+    console.error("Failed to send email:", err);
+    return c.json({ error: "Failed to send email", details: err.message }, 500);
+  }
 };
 
 export const exportReportMarkdownHandler = async (c: AppContext) => {
@@ -297,8 +397,18 @@ export const printPatientReport = async (c: AppContext) => {
       return c.json({ error: "caseId and reportId are required" }, 400);
     }
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
+
+    const { data: orgProfile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!orgProfile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
 
     // Fetch report with case and patient details
     const { data, error } = await supabase
@@ -311,8 +421,10 @@ export const printPatientReport = async (c: AppContext) => {
         description,
         image_url,
         created_at,
-        case:cases (
+        case:cases!inner(
           id,
+          case_number,
+          organization_id,
           service_type,
           referred_by,
           amount,
@@ -321,8 +433,11 @@ export const printPatientReport = async (c: AppContext) => {
           patient:patients (
             id,
             name,
-            age,
-            address,
+            age_years,
+            age_months,
+            address_line_1,
+            city,
+            pincode,
             guardian_name,
             phone
           )
@@ -332,6 +447,11 @@ export const printPatientReport = async (c: AppContext) => {
       .eq("id", reportId)
       .eq("case_id", caseId)
       .single();
+
+    const rawCase: any = data?.case;
+    if (rawCase && !Array.isArray(rawCase) && rawCase.organization_id !== orgProfile.organization_id) {
+      return c.json({ error: "Report not found" }, 404);
+    }
 
     if (error || !data || !data.case) {
       console.error("printPatientReport error:", error);
@@ -349,12 +469,33 @@ export const printPatientReport = async (c: AppContext) => {
       return c.json({ error: "Patient not found" }, 404);
     }
 
+    patientData.age = patientData.age || `${patientData.age_years ?? ""}y ${patientData.age_months ?? ""}m`.trim();
+    patientData.address = patientData.address || [patientData.address_line_1, patientData.city, patientData.pincode].filter(Boolean).join(", ");
+
     // Get doctor/organization info
     const { data: profile } = await supabase
       .from("profiles")
-      .select("full_name, organization_id")
+      .select("first_name, last_name, organization_id")
       .eq("id", user.id)
       .maybeSingle();
+
+    const doctorName = profile
+      ? `${profile.first_name || ''} ${profile.last_name || ''}`.trim() || "Doctor"
+      : "Doctor";
+
+    // Fetch other reports
+    const { data: allReports } = await supabase
+      .from("case_reports")
+      .select("id, type, content, description, image_url, created_at")
+      .eq("case_id", caseId)
+      .order("created_at", { ascending: false });
+
+    // Fetch documents
+    const { data: documents } = await supabase
+      .from("report_documents")
+      .select("id, file_url, file_name, file_type, notes, created_at")
+      .eq("case_id", caseId)
+      .order("created_at", { ascending: false });
 
     const { data: org } = profile?.organization_id
       ? await supabase
@@ -364,7 +505,14 @@ export const printPatientReport = async (c: AppContext) => {
         .maybeSingle()
       : { data: null };
 
-    const generatedAt = new Date().toISOString();
+    const formatDateTime = (dateStr: string) => {
+      return new Date(dateStr).toLocaleString('en-US', {
+        year: 'numeric', month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    };
+
+    const generatedAt = formatDateTime(new Date().toISOString());
 
     // Use the new patient-report-print template
     const { generateHtml } = await import("../utils/pdfExport");
@@ -372,13 +520,13 @@ export const printPatientReport = async (c: AppContext) => {
       generatedAt,
       organizationName: org?.name || undefined,
       patient: patientData,
+      documents: (documents || []).map(d => ({ ...d, created_at: formatDateTime(d.created_at) })),
+      allReports: (allReports || []).map(r => ({ ...r, created_at: formatDateTime(r.created_at) })),
       case: {
-        id: caseData.id,
+        id: caseData.case_number,
         service_type: caseData.service_type,
         referred_by: caseData.referred_by,
-        amount: caseData.amount,
-        payment_mode: caseData.payment_mode,
-        created_at: caseData.created_at,
+        created_at: formatDateTime(caseData.created_at),
       },
       report: {
         id: data.id,
@@ -386,13 +534,10 @@ export const printPatientReport = async (c: AppContext) => {
         content: data.content,
         description: data.description,
         image_url: data.image_url,
-        created_at: data.created_at,
+        created_at: formatDateTime(data.created_at),
       },
       doctor: profile
-        ? {
-          name: profile.full_name ?? "Doctor",
-          email: user.email ?? "",
-        }
+        ? { name: doctorName, email: user.email ?? "" }
         : undefined,
     });
 
@@ -427,7 +572,30 @@ export const updateReportImage = async (c: AppContext) => {
       return c.json({ error: "imageUrl is required" }, 400);
     }
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
+
+    // Verify case belongs to organization
+    const { data: existingCase } = await supabase
+      .from("cases")
+      .select("id")
+      .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (!existingCase) {
+      return c.json({ error: "Report not found" }, 404);
+    }
 
     // Update the report
     const { data, error } = await supabase
@@ -478,7 +646,30 @@ export const updateReportDescription = async (c: AppContext) => {
       return c.json({ error: "description is required" }, 400);
     }
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
+
+    // Verify case belongs to organization
+    const { data: existingCase } = await supabase
+      .from("cases")
+      .select("id")
+      .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (!existingCase) {
+      return c.json({ error: "Report not found" }, 404);
+    }
 
     // Update the report
     const { data, error } = await supabase

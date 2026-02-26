@@ -10,6 +10,7 @@ import referralRoutes from "./referral";
 import collectionRoutes from "./collection";
 import uploadRoutes from "./upload";
 import contactRoutes from "./contact";
+import logRoutes from "./log";
 
 const api = new Hono<AppBindings>();
 
@@ -103,5 +104,11 @@ api.route("/api/upload", uploadRoutes);
  * @external /api/contact
  */
 api.route("/api", contactRoutes);
+
+/**
+ * Activity Logs
+ * @external /api/logs
+ */
+api.route("/api/logs", logRoutes);
 
 export default api;

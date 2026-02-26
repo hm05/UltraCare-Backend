@@ -22,7 +22,20 @@ export const patientSearchHandler = async (c: AppContext) => {
       return c.json({ error: "Validation failed", details: parsed.error.flatten().fieldErrors }, 400);
     }
 
-    const supabase = getSupabase(c.env);
+    const { getSupabaseAdmin } = await import("../db");
+    const supabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
+
     const { q, phone, caseNumber } = parsed.data;
 
     // If searching by case number, search via cases table
@@ -43,6 +56,7 @@ export const patientSearchHandler = async (c: AppContext) => {
           )
         `)
         .ilike("case_number", `%${caseNumber}%`)
+        .eq("organization_id", profile.organization_id)
         .eq("is_deleted", false)
         .order("created_at", { ascending: false })
         .limit(20);
@@ -59,6 +73,7 @@ export const patientSearchHandler = async (c: AppContext) => {
     let query = supabase
       .from("patients")
       .select("id, name, sex, age_years, age_months, phone, address_line_1, city, guardian_name, created_at")
+      .eq("organization_id", profile.organization_id)
       .order("created_at", { ascending: false })
       .limit(20);
 
@@ -93,7 +108,19 @@ export const patientChronologyHandler = async (c: AppContext) => {
     const patientId = c.req.param("patientId");
     if (!patientId) return c.json({ error: "patientId is required" }, 400);
 
-    const supabase = getSupabase(c.env);
+    const { getSupabaseAdmin } = await import("../db");
+    const supabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
 
     // Fetch patient with all related data
     const { data: patient, error: patientError } = await supabase
@@ -107,6 +134,7 @@ export const patientChronologyHandler = async (c: AppContext) => {
         created_at, updated_at
       `)
       .eq("id", patientId)
+      .eq("organization_id", profile.organization_id)
       .single();
 
     if (patientError || !patient) {
@@ -127,6 +155,7 @@ export const patientChronologyHandler = async (c: AppContext) => {
         case_payments (id, amount, mode, paid_at, notes, created_at)
       `)
       .eq("patient_id", patientId)
+      .eq("organization_id", profile.organization_id)
       .eq("is_deleted", false)
       .order("created_at", { ascending: false });
 

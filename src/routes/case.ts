@@ -18,6 +18,7 @@ import {
   printPatientReport,
   updateReportImage,
   updateReportDescription,
+  emailReportHandler,
 } from "../controllers/reportExportController";
 
 const caseRoutes = new Hono<AppBindings>();
@@ -54,6 +55,11 @@ caseRoutes.get(
 caseRoutes.get(
   "/cases/:caseId/reports/:reportId/print",
   printPatientReport,
+);
+caseRoutes.post(
+  "/cases/:caseId/reports/:reportId/email",
+  doctorOnly, // Can be doctorOnly or authenticated depending on needs, but keeping matching with other export handlers
+  emailReportHandler,
 );
 
 // Report image/description updates — doctor only

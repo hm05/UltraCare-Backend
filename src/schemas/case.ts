@@ -88,10 +88,18 @@ export const logVisitSchema = z.object({
 export type LogVisitInput = z.infer<typeof logVisitSchema>;
 
 export const createReportSchema = z.object({
-  type: serviceTypeEnum,
-  content: z.string().min(1, "Report content is required"),
+  type: serviceTypeEnum.optional(), // Make type optional, as uploaded files might not strictly have a serviceType mapping early on
+  content: z.string().optional(),
   description: z.string().optional(),
-});
+  imageUrl: z.string().url().optional(),
+  reportType: z.string().optional(), // File upload categories (Report, Scan, X-Ray, etc.)
+}).refine(
+  (data) => !!data.content || !!data.imageUrl,
+  {
+    path: ["content"],
+    message: "Either text content or an upoaded image URL is required"
+  }
+);
 
 export type CreateReportInput = z.infer<typeof createReportSchema>;
 
