@@ -15,15 +15,33 @@ let _privateKey: string | null = null;
 
 function getPrivateKey(): string {
     if (!_privateKey) {
-        const raw = fs.readFileSync(PEM_PATH, "utf-8");
-        // Strip any trailing non-PEM text (e.g. "OCI_API_KEY" label at EOF)
-        const match = raw.match(
-            /-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA )?PRIVATE KEY-----/,
-        );
-        if (!match) {
-            throw new Error(`storage.pem does not contain a valid PEM private key`);
+        // First, check if the private key was provided as an environment variable
+        // (handling cases where newlines might be escaped)
+        let rawKey = process.env.OCI_PRIVATE_KEY;
+        if (rawKey) {
+            rawKey = rawKey.replace(/\\n/g, '\n');
+            const match = rawKey.match(
+                /-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA )?PRIVATE KEY-----/,
+            );
+            if (match) {
+                _privateKey = match[0];
+                return _privateKey;
+            }
         }
-        _privateKey = match[0];
+
+        // Fallback: try reading from storage.pem
+        try {
+            const raw = fs.readFileSync(PEM_PATH, "utf-8");
+            const match = raw.match(
+                /-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA )?PRIVATE KEY-----/,
+            );
+            if (!match) {
+                throw new Error("Invalid PEM format");
+            }
+            _privateKey = match[0];
+        } catch (err: any) {
+            throw new Error(`Failed to load OCI Private Key from env var OCI_PRIVATE_KEY or storage.pem: ${err.message}`);
+        }
     }
     return _privateKey;
 }

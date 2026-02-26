@@ -17,21 +17,36 @@ function validationErrorResponse(c: AppContext, error: any) {
 }
 
 /**
- * Generate a human-readable case number like UC-00001.
- * Uses Supabase RPC to call nextval on the case_number_seq sequence.
+ * Generate a sequential, organization-specific case number (e.g., UC-101, UC-102...)
  */
-async function generateCaseNumber(supabase: any): Promise<string> {
-  // Use raw SQL via Supabase's rpc or a direct query
-  const { data, error } = await supabase.rpc("nextval_case_number");
+async function generateCaseNumber(supabase: any, organizationId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("cases")
+    .select("case_number")
+    .eq("organization_id", organizationId)
+    .order("created_at", { ascending: false })
+    .limit(50); // Fetch a reasonable chunk to find the absolute numeric max reliably
 
-  if (error || !data) {
-    // Fallback: use timestamp-based ID
-    const ts = Date.now().toString(36).toUpperCase();
-    return `UC-${ts}`;
+  if (error || !data || data.length === 0) {
+    return "UC-101"; // First logic for this organization starts at UC-101
   }
 
-  const seq = Number(data);
-  return `UC-${String(seq).padStart(5, "0")}`;
+  // Find the highest parsed numeric subset inside the "UC-" string
+  let maxNum = 100; // Baseline before 101
+  for (const row of data) {
+    if (!row.case_number) continue;
+
+    // Support "UC-101", "101", etc.
+    const cleanStr = String(row.case_number).replace(/[^0-9]/g, "");
+    if (!cleanStr) continue;
+
+    const num = parseInt(cleanStr, 10);
+    if (!isNaN(num) && num > maxNum) {
+      maxNum = num;
+    }
+  }
+
+  return `UC-${maxNum + 1}`;
 }
 
 export const createCaseHandler = async (c: AppContext) => {
@@ -145,48 +160,43 @@ export const createCaseHandler = async (c: AppContext) => {
       }
     }
 
-    // Generate human-readable case number
-    // Since we can't easily call nextval via supabase-js, use a timestamp-based approach
-    const adminSupabase = supabase;
-    let caseNumber: string;
+    let newCase = null;
+    let caseError = null;
 
-    // Get the current max case number
-    const { data: maxCase } = await adminSupabase
-      .from("cases")
-      .select("case_number")
-      .eq("organization_id", profile.organization_id)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    // Retry loop to handle unexpected unique constraint collisions gracefully
+    for (let attempts = 0; attempts < 3; attempts++) {
+      const caseNumber = await generateCaseNumber(supabase, profile.organization_id);
 
-    if (maxCase?.case_number) {
-      const match = maxCase.case_number.match(/UC-(\d+)/);
-      const nextNum = match ? parseInt(match[1], 10) + 1 : 1;
-      caseNumber = `UC-${String(nextNum).padStart(5, "0")}`;
-    } else {
-      caseNumber = "UC-00001";
+      const insertData: any = {
+        case_number: caseNumber,
+        organization_id: profile.organization_id,
+        patient_id: finalPatientId,
+        service_type: serviceType,
+        referred_by: referredBy,
+        attending_staff: attendingStaff ?? null,
+        amount: finalAmount,
+        payment_mode: paymentMode,
+      };
+
+      if (caseDate) {
+        insertData.created_at = new Date(caseDate).toISOString();
+      }
+
+      const { data: insertedCase, error: insertError } = await supabase
+        .from("cases")
+        .insert(insertData)
+        .select("id, case_number, patient_id, service_type, referred_by, attending_staff, amount, payment_mode, created_at")
+        .single();
+
+      if (!insertError && insertedCase) {
+        newCase = insertedCase;
+        break;
+      }
+
+      caseError = insertError;
+      // If it's not a unique constraint violation, break immediately
+      if (insertError?.code !== '23505') { break; }
     }
-
-    const insertData: any = {
-      case_number: caseNumber,
-      organization_id: profile.organization_id,
-      patient_id: finalPatientId,
-      service_type: serviceType,
-      referred_by: referredBy,
-      attending_staff: attendingStaff ?? null,
-      amount: finalAmount,
-      payment_mode: paymentMode,
-    };
-
-    if (caseDate) {
-      insertData.created_at = new Date(caseDate).toISOString();
-    }
-
-    const { data: newCase, error: caseError } = await supabase
-      .from("cases")
-      .insert(insertData)
-      .select("id, case_number, patient_id, service_type, referred_by, attending_staff, amount, payment_mode, created_at")
-      .single();
 
     if (caseError || !newCase) {
       console.error("createCase: case insert error", caseError);
@@ -202,6 +212,16 @@ export const createCaseHandler = async (c: AppContext) => {
       case_id: newCase.id,
       amount: finalAmount,
       mode: paymentMode,
+    });
+
+    // Log the case creation gracefully
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      user_id: authedUser.id,
+      action: "created_case",
+      entity_type: "case",
+      entity_id: newCase.id,
+      details: { patient_name: patient?.name || "Existing Patient" }
     });
 
     return c.json({ message: "Case created successfully", case: newCase }, 201);
@@ -235,11 +255,22 @@ export const editCaseHandler = async (c: AppContext) => {
     }
 
     const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
 
     const { data, error } = await supabase
       .from("cases")
       .update(updates)
       .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
       .eq("is_deleted", false)
       .select("id, case_number, service_type, referred_by, attending_staff, amount, payment_mode, created_at")
       .single();
@@ -248,6 +279,15 @@ export const editCaseHandler = async (c: AppContext) => {
       console.error("editCase: update error", error);
       return c.json({ error: error?.message ?? "Unable to update case" }, 500);
     }
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      user_id: authedUser.id,
+      action: "edited_case",
+      entity_type: "case",
+      entity_id: caseId,
+      details: { updates: Object.keys(updates) }
+    });
 
     return c.json({ message: "Case updated successfully", case: data });
   } catch (err) {
@@ -262,12 +302,23 @@ export const deleteCaseHandler = async (c: AppContext) => {
     if (!caseId) return c.json({ error: "caseId is required" }, 400);
 
     const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
 
     // Soft delete
     const { data, error } = await supabase
       .from("cases")
       .update({ is_deleted: true })
       .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
       .select("id, case_number")
       .single();
 
@@ -297,6 +348,29 @@ export const logVisitHandler = async (c: AppContext) => {
 
     const { visitDate, notes, amount, paymentMode } = parsed.data;
     const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
+
+    // Verify case belongs to organization
+    const { data: existingCase } = await supabase
+      .from("cases")
+      .select("id")
+      .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (!existingCase) {
+      return c.json({ error: "Case not found" }, 404);
+    }
 
     const effectiveVisitDate = visitDate ?? new Date().toISOString();
 
@@ -347,24 +421,62 @@ export const createReportHandler = async (c: AppContext) => {
       return validationErrorResponse(c, parsed.error);
     }
 
-    const { type, content, description } = parsed.data;
+    const { type, content, description, imageUrl, reportType } = parsed.data;
     const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id, role")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
+
+    // Verify case belongs to organization
+    const { data: existingCase } = await supabase
+      .from("cases")
+      .select("id")
+      .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (!existingCase) {
+      return c.json({ error: "Case not found" }, 404);
+    }
+
+    const finalDescription = reportType ? (description ? `${reportType}: ${description}` : reportType) : (description ?? null);
+
+    // Explicitly fallback the enum type column to "other" if missing (satisfies case_reports strict enum)
+    const finalType = type || "other";
 
     const { data, error } = await supabase
       .from("case_reports")
       .insert({
         case_id: caseId,
-        type,
-        content,
-        description: description ?? null,
+        type: finalType,
+        content: content ?? null,
+        description: finalDescription,
+        image_url: imageUrl ?? null,
       })
-      .select("id, case_id, type, content, description, created_at")
+      .select("id, case_id, type, content, description, image_url, created_at")
       .single();
 
     if (error || !data) {
       console.error("createReport: insert error", error);
       return c.json({ error: error?.message ?? "Unable to add report" }, 500);
     }
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      user_id: authedUser.id,
+      action: "added_report",
+      entity_type: "case",
+      entity_id: caseId,
+      details: { report_type: finalType, description: finalDescription }
+    });
 
     return c.json({ message: "Report added successfully", report: data }, 201);
   } catch (err) {
@@ -389,6 +501,17 @@ export const doctorDailyCasesHandler = async (c: AppContext) => {
     const end = new Date(dateStr + "T23:59:59.999Z").toISOString();
 
     const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
 
     const { data, error } = await supabase
       .from("cases")
@@ -407,6 +530,7 @@ export const doctorDailyCasesHandler = async (c: AppContext) => {
           address_line_1, city, guardian_name
         )
       `)
+      .eq("organization_id", profile.organization_id)
       .eq("is_deleted", false)
       .gte("created_at", start)
       .lte("created_at", end)
@@ -433,6 +557,17 @@ export const getCaseDetailHandler = async (c: AppContext) => {
     if (!caseId) return c.json({ error: "caseId is required" }, 400);
 
     const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
 
     const { data: caseData, error } = await supabase
       .from("cases")
@@ -457,6 +592,7 @@ export const getCaseDetailHandler = async (c: AppContext) => {
         )
       `)
       .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
       .single();
 
     if (error || !caseData) {
@@ -466,7 +602,7 @@ export const getCaseDetailHandler = async (c: AppContext) => {
     // Get reports
     const { data: reports } = await supabase
       .from("case_reports")
-      .select("id, description, image_url, report_type, created_at, updated_at")
+      .select("id, description, image_url, created_at, updated_at")
       .eq("case_id", caseId)
       .order("created_at", { ascending: false });
 
@@ -483,6 +619,19 @@ export const getCaseDetailHandler = async (c: AppContext) => {
       .select("id, case_id, file_url, file_name, file_type, notes, created_at")
       .eq("case_id", caseId)
       .order("created_at", { ascending: false });
+
+    if ((profile as any).role === "doctor") {
+      const patientData: any = Array.isArray(caseData.patient) ? caseData.patient[0] : caseData.patient;
+
+      await supabase.from("activity_logs").insert({
+        organization_id: profile.organization_id,
+        user_id: authedUser.id,
+        action: "viewed_case",
+        entity_type: "case",
+        entity_id: caseId,
+        details: { patient_name: patientData?.name || "Unknown Patient" }
+      });
+    }
 
     return c.json({
       case: caseData,
