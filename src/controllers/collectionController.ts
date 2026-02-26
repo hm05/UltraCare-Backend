@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabase } from "../db";
+import { getSupabaseAdmin } from "../db";
 import { dateRangeQuerySchema, modifiedCollectionExportSchema } from "../schemas/referral";
 import { getCurrentFinancialYear } from "../utils/financialYear";
 import { generateHtml } from "../utils/pdfExport";
@@ -33,6 +33,7 @@ async function fetchCollectionData(
         .select(
             `
       id,
+      case_number,
       service_type,
       amount,
       payment_mode,
@@ -43,6 +44,7 @@ async function fetchCollectionData(
     `,
         )
         .eq("organization_id", organizationId)
+        .eq("is_deleted", false)
         .gte("created_at", `${startDate}T00:00:00.000Z`)
         .lte("created_at", `${endDate}T23:59:59.999Z`)
         .order("created_at", { ascending: false });
@@ -59,42 +61,31 @@ async function fetchCollectionData(
  */
 function processCollectionData(cases: any[]) {
     let totalCollection = 0;
-    const serviceBreakdown: Record<string, { count: number; amount: number }> = {};
-    const paymentBreakdown: Record<string, { count: number; amount: number }> = {};
+    let cashTotal = 0;
+    let onlineTotal = 0;
+    const serviceBreakdown: Record<string, { count: number; totalAmount: number }> = {};
 
     cases.forEach((caseItem) => {
-        const amount = caseItem.amount || 0;
+        const amount = Number(caseItem.amount || 0);
         const serviceType = caseItem.service_type;
         const paymentMode = caseItem.payment_mode;
 
         totalCollection += amount;
 
+        if (paymentMode === 'Cash') {
+            cashTotal += amount;
+        } else {
+            onlineTotal += amount;
+        }
+
         if (!serviceBreakdown[serviceType]) {
-            serviceBreakdown[serviceType] = { count: 0, amount: 0 };
+            serviceBreakdown[serviceType] = { count: 0, totalAmount: 0 };
         }
         serviceBreakdown[serviceType].count += 1;
-        serviceBreakdown[serviceType].amount += amount;
-
-        if (!paymentBreakdown[paymentMode]) {
-            paymentBreakdown[paymentMode] = { count: 0, amount: 0 };
-        }
-        paymentBreakdown[paymentMode].count += 1;
-        paymentBreakdown[paymentMode].amount += amount;
+        serviceBreakdown[serviceType].totalAmount += amount;
     });
 
-    return {
-        totalCollection,
-        serviceBreakdown: Object.entries(serviceBreakdown).map(([serviceType, data]) => ({
-            serviceType,
-            count: data.count,
-            amount: data.amount,
-        })),
-        paymentBreakdown: Object.entries(paymentBreakdown).map(([paymentMode, data]) => ({
-            paymentMode,
-            count: data.count,
-            amount: data.amount,
-        })),
-    };
+    return { totalCollection, cashTotal, onlineTotal, serviceBreakdown };
 }
 
 /**
@@ -112,7 +103,7 @@ export const getCollectionInformation = async (c: AppContext) => {
             return validationErrorResponse(c, parsed.error);
         }
 
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile, error: profileError } = await supabase
@@ -140,12 +131,13 @@ export const getCollectionInformation = async (c: AppContext) => {
         const summary = processCollectionData(cases);
 
         const casesData = cases.map((caseItem: any) => ({
-            caseNumber: caseItem.id,
-            date: caseItem.created_at,
-            patientName: caseItem.patient?.name || "Unknown",
-            serviceType: caseItem.service_type,
-            paymentMode: caseItem.payment_mode,
+            id: caseItem.id,
+            case_number: caseItem.case_number || '—',
+            patient_name: caseItem.patient?.name || "Unknown",
+            service_type: caseItem.service_type,
+            payment_mode: caseItem.payment_mode,
             amount: caseItem.amount || 0,
+            created_at: caseItem.created_at,
         }));
 
         return c.json({
@@ -155,9 +147,11 @@ export const getCollectionInformation = async (c: AppContext) => {
                 label: !parsed.data.startDate && !parsed.data.endDate ? fy.label : undefined,
             },
             totalCollection: summary.totalCollection,
+            totalAmount: summary.totalCollection,
+            cashTotal: summary.cashTotal,
+            onlineTotal: summary.onlineTotal,
             totalCases: cases.length,
             serviceBreakdown: summary.serviceBreakdown,
-            paymentBreakdown: summary.paymentBreakdown,
             cases: casesData,
         });
     } catch (err) {
@@ -167,12 +161,48 @@ export const getCollectionInformation = async (c: AppContext) => {
 };
 
 /**
+ * Helper to build payment breakdown + service breakdown arrays for export templates
+ */
+function buildExportData(cases: any[], summary: ReturnType<typeof processCollectionData>) {
+    const serviceArr = Object.entries(summary.serviceBreakdown).map(([serviceType, d]) => ({
+        serviceType,
+        count: d.count,
+        amount: d.totalAmount,
+    }));
+
+    const paymentMap: Record<string, { count: number; amount: number }> = {};
+    cases.forEach((c: any) => {
+        const mode = c.payment_mode || 'Other';
+        const amt = Number(c.amount || 0);
+        if (!paymentMap[mode]) paymentMap[mode] = { count: 0, amount: 0 };
+        paymentMap[mode].count += 1;
+        paymentMap[mode].amount += amt;
+    });
+    const paymentArr = Object.entries(paymentMap).map(([paymentMode, d]) => ({
+        paymentMode,
+        count: d.count,
+        amount: d.amount,
+    }));
+
+    const casesData = cases.map((caseItem: any) => ({
+        caseNumber: caseItem.case_number || '—',
+        date: caseItem.created_at,
+        patientName: caseItem.patient?.name || "Unknown",
+        serviceType: caseItem.service_type,
+        paymentMode: caseItem.payment_mode,
+        amount: Number(caseItem.amount || 0),
+    }));
+
+    return { serviceArr, paymentArr, casesData };
+}
+
+/**
  * Export collection report as PDF (HTML)
  */
 export const exportCollectionPDF = async (c: AppContext) => {
     try {
         const query = c.req.query();
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile } = await supabase
@@ -189,29 +219,15 @@ export const exportCollectionPDF = async (c: AppContext) => {
         const startDate = query.startDate || fy.startDate;
         const endDate = query.endDate || fy.endDate;
 
-        const cases = await fetchCollectionData(
-            supabase,
-            profile.organization_id,
-            startDate,
-            endDate,
-        );
-
+        const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
         const summary = processCollectionData(cases);
-
-        const casesData = cases.map((caseItem: any) => ({
-            caseNumber: caseItem.id,
-            date: caseItem.created_at,
-            patientName: caseItem.patient?.name || "Unknown",
-            serviceType: caseItem.service_type,
-            paymentMode: caseItem.payment_mode,
-            amount: caseItem.amount || 0,
-        }));
+        const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
 
         const html = generateHtml("collection-report.hbs", {
             dateRange: { startDate, endDate },
             totalCollection: summary.totalCollection,
-            serviceBreakdown: summary.serviceBreakdown,
-            paymentBreakdown: summary.paymentBreakdown,
+            serviceBreakdown: serviceArr,
+            paymentBreakdown: paymentArr,
             cases: casesData,
         });
 
@@ -234,7 +250,7 @@ export const exportCollectionPDF = async (c: AppContext) => {
 export const exportCollectionExcel = async (c: AppContext) => {
     try {
         const query = c.req.query();
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile } = await supabase
@@ -251,29 +267,15 @@ export const exportCollectionExcel = async (c: AppContext) => {
         const startDate = query.startDate || fy.startDate;
         const endDate = query.endDate || fy.endDate;
 
-        const cases = await fetchCollectionData(
-            supabase,
-            profile.organization_id,
-            startDate,
-            endDate,
-        );
-
+        const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
         const summary = processCollectionData(cases);
-
-        const casesData = cases.map((caseItem: any) => ({
-            caseNumber: caseItem.id,
-            date: caseItem.created_at,
-            patientName: caseItem.patient?.name || "Unknown",
-            serviceType: caseItem.service_type,
-            paymentMode: caseItem.payment_mode,
-            amount: caseItem.amount || 0,
-        }));
+        const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
 
         const buffer = await generateCollectionExcel({
             dateRange: { startDate, endDate },
             totalCollection: summary.totalCollection,
-            serviceBreakdown: summary.serviceBreakdown,
-            paymentBreakdown: summary.paymentBreakdown,
+            serviceBreakdown: serviceArr,
+            paymentBreakdown: paymentArr,
             cases: casesData,
         });
 
@@ -296,7 +298,7 @@ export const exportCollectionExcel = async (c: AppContext) => {
 export const exportCollectionMarkdown = async (c: AppContext) => {
     try {
         const query = c.req.query();
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile } = await supabase
@@ -313,16 +315,10 @@ export const exportCollectionMarkdown = async (c: AppContext) => {
         const startDate = query.startDate || fy.startDate;
         const endDate = query.endDate || fy.endDate;
 
-        const cases = await fetchCollectionData(
-            supabase,
-            profile.organization_id,
-            startDate,
-            endDate,
-        );
-
+        const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
         const summary = processCollectionData(cases);
+        const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
 
-        // Generate markdown
         let md = `# Collection Report\n\n`;
         md += `**Period:** ${startDate} to ${endDate}\n\n`;
         md += `**Total Collection:** ₹${summary.totalCollection.toFixed(2)}\n\n`;
@@ -331,23 +327,23 @@ export const exportCollectionMarkdown = async (c: AppContext) => {
         md += `## Service Breakdown\n\n`;
         md += `| Service Type | Count | Amount |\n`;
         md += `|--------------|-------|--------|\n`;
-        summary.serviceBreakdown.forEach((item) => {
+        serviceArr.forEach((item: any) => {
             md += `| ${item.serviceType.toUpperCase()} | ${item.count} | ₹${item.amount.toFixed(2)} |\n`;
         });
 
         md += `\n## Payment Mode Breakdown\n\n`;
         md += `| Payment Mode | Count | Amount |\n`;
         md += `|--------------|-------|--------|\n`;
-        summary.paymentBreakdown.forEach((item) => {
+        paymentArr.forEach((item: any) => {
             md += `| ${item.paymentMode.toUpperCase()} | ${item.count} | ₹${item.amount.toFixed(2)} |\n`;
         });
 
         md += `\n## Detailed Case List\n\n`;
         md += `| Case Number | Date | Patient Name | Service | Payment Mode | Amount |\n`;
         md += `|-------------|------|--------------|---------|--------------|--------|\n`;
-        cases.forEach((caseItem: any) => {
-            const date = new Date(caseItem.created_at).toLocaleDateString("en-IN");
-            md += `| ${caseItem.id} | ${date} | ${caseItem.patient?.name || "Unknown"} | ${caseItem.service_type.toUpperCase()} | ${caseItem.payment_mode.toUpperCase()} | ₹${(caseItem.amount || 0).toFixed(2)} |\n`;
+        casesData.forEach((c: any) => {
+            const date = new Date(c.date).toLocaleDateString("en-IN");
+            md += `| ${c.caseNumber} | ${date} | ${c.patientName} | ${c.serviceType.toUpperCase()} | ${c.paymentMode.toUpperCase()} | ₹${c.amount.toFixed(2)} |\n`;
         });
 
         return new Response(md, {
@@ -364,7 +360,10 @@ export const exportCollectionMarkdown = async (c: AppContext) => {
 };
 
 /**
- * Export modified collection report (with cash deduction)
+ * Export modified collection report.
+ * Accepts EITHER a percentage to reduce cash by, OR a targetAmount.
+ * If targetAmount is provided, the difference from actual total is deducted from cash.
+ * Only cash amounts are adjusted — online payments stay unchanged.
  */
 export const exportModifiedCollection = async (c: AppContext) => {
     try {
@@ -376,8 +375,9 @@ export const exportModifiedCollection = async (c: AppContext) => {
         }
 
         const { percentage, format, startDate, endDate } = parsed.data;
+        const targetAmount = (json as any).targetAmount;
 
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile } = await supabase
@@ -394,47 +394,50 @@ export const exportModifiedCollection = async (c: AppContext) => {
         const finalStartDate = startDate || fy.startDate;
         const finalEndDate = endDate || fy.endDate;
 
-        const cases = await fetchCollectionData(
-            supabase,
-            profile.organization_id,
-            finalStartDate,
-            finalEndDate,
-        );
+        const cases = await fetchCollectionData(supabase, profile.organization_id, finalStartDate, finalEndDate);
 
-        // Apply cash deduction
+        // Calculate actual totals
+        let actualTotal = 0;
+        let actualCashTotal = 0;
+        cases.forEach((c: any) => {
+            const amt = Number(c.amount || 0);
+            actualTotal += amt;
+            if (c.payment_mode === "Cash") actualCashTotal += amt;
+        });
+
+        // Determine the cash reduction
+        let cashReduction = 0;
+        if (targetAmount !== undefined && targetAmount !== null) {
+            // User specified a target total — reduce cash to meet it
+            cashReduction = actualTotal - Number(targetAmount);
+            if (cashReduction < 0) cashReduction = 0;
+            if (cashReduction > actualCashTotal) cashReduction = actualCashTotal;
+        } else {
+            // Use percentage to reduce cash
+            cashReduction = actualCashTotal * (percentage / 100);
+        }
+
+        const cashRatio = actualCashTotal > 0 ? (actualCashTotal - cashReduction) / actualCashTotal : 1;
+
+        // Apply cash reduction proportionally across cash cases
         const modifiedCases = cases.map((caseItem: any) => {
-            let amount = caseItem.amount || 0;
-
-            // Reduce cash transactions by the specified percentage
-            if (caseItem.payment_mode === "cash") {
-                amount = amount * (1 - percentage / 100);
+            let amount = Number(caseItem.amount || 0);
+            if (caseItem.payment_mode === "Cash") {
+                amount = Math.round(amount * cashRatio);
             }
-
-            return {
-                ...caseItem,
-                amount,
-            };
+            return { ...caseItem, amount };
         });
 
         const summary = processCollectionData(modifiedCases);
-
-        const casesData = modifiedCases.map((caseItem: any) => ({
-            caseNumber: caseItem.id,
-            date: caseItem.created_at,
-            patientName: caseItem.patient?.name || "Unknown",
-            serviceType: caseItem.service_type,
-            paymentMode: caseItem.payment_mode,
-            amount: caseItem.amount,
-        }));
-
+        const { serviceArr, paymentArr, casesData } = buildExportData(modifiedCases, summary);
         const adjustmentNote = `Note: Cash transactions have been adjusted for reporting purposes.`;
 
         if (format === "pdf") {
             const html = generateHtml("collection-report-modified.hbs", {
                 dateRange: { startDate: finalStartDate, endDate: finalEndDate },
                 totalCollection: summary.totalCollection,
-                serviceBreakdown: summary.serviceBreakdown,
-                paymentBreakdown: summary.paymentBreakdown,
+                serviceBreakdown: serviceArr,
+                paymentBreakdown: paymentArr,
                 cases: casesData,
                 adjustmentNote,
             });
@@ -450,8 +453,8 @@ export const exportModifiedCollection = async (c: AppContext) => {
             const buffer = await generateCollectionExcel({
                 dateRange: { startDate: finalStartDate, endDate: finalEndDate },
                 totalCollection: summary.totalCollection,
-                serviceBreakdown: summary.serviceBreakdown,
-                paymentBreakdown: summary.paymentBreakdown,
+                serviceBreakdown: serviceArr,
+                paymentBreakdown: paymentArr,
                 cases: casesData,
             });
 
@@ -463,7 +466,6 @@ export const exportModifiedCollection = async (c: AppContext) => {
                 },
             });
         } else {
-            // Markdown
             let md = `# Collection Report (Modified)\n\n`;
             md += `**Period:** ${finalStartDate} to ${finalEndDate}\n\n`;
             md += `**Total Collection:** ₹${summary.totalCollection.toFixed(2)}\n\n`;
@@ -472,14 +474,14 @@ export const exportModifiedCollection = async (c: AppContext) => {
             md += `## Service Breakdown\n\n`;
             md += `| Service Type | Count | Amount |\n`;
             md += `|--------------|-------|--------|\n`;
-            summary.serviceBreakdown.forEach((item) => {
+            serviceArr.forEach((item: any) => {
                 md += `| ${item.serviceType.toUpperCase()} | ${item.count} | ₹${item.amount.toFixed(2)} |\n`;
             });
 
             md += `\n## Payment Mode Breakdown\n\n`;
             md += `| Payment Mode | Count | Amount |\n`;
             md += `|--------------|-------|--------|\n`;
-            summary.paymentBreakdown.forEach((item) => {
+            paymentArr.forEach((item: any) => {
                 md += `| ${item.paymentMode.toUpperCase()} | ${item.count} | ₹${item.amount.toFixed(2)} |\n`;
             });
 
@@ -496,3 +498,4 @@ export const exportModifiedCollection = async (c: AppContext) => {
         return c.json({ error: "Internal Server Error" }, 500);
     }
 };
+

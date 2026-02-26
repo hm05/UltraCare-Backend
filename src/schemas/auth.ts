@@ -26,6 +26,7 @@ export const organizationSetupSchema = z.object({
   organizationEmail: z.string().email("Invalid organization email").optional(),
   registrationNumber: z.string().optional(),
   website: z.string().optional(),
+  logoUrl: z.string().optional(),
   pricing: z
     .object({
       xrayPrice: z.coerce.number().nonnegative().optional(),

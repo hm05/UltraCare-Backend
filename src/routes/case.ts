@@ -9,6 +9,8 @@ import {
   logVisitHandler,
   createReportHandler,
   doctorDailyCasesHandler,
+  listAllCasesHandler,
+  getCaseDetailHandler,
 } from "../controllers/caseController";
 import {
   exportReportHtmlHandler,
@@ -67,6 +69,12 @@ caseRoutes.patch(
 );
 
 // Doctor daily cases
-caseRoutes.get("/doctor/daily-cases", doctorOnly, doctorDailyCasesHandler);
+caseRoutes.get("/doctor/daily-cases", doctorDailyCasesHandler);
+
+// List all cases with search + pagination
+caseRoutes.get("/cases", listAllCasesHandler);
+
+// Get single case detail
+caseRoutes.get("/cases/:caseId", getCaseDetailHandler);
 
 export default caseRoutes;

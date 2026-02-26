@@ -1,6 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import type { AppBindings } from "../types/app";
-import { getSupabase } from "../db";
+import { getSupabaseAdmin } from "../db";
 
 // Assumes a `role` column exists on the `profiles` table and that:
 // - staff have role = 'staff'
@@ -13,7 +13,7 @@ async function getUserRole(c: Parameters<ReturnType<typeof createMiddleware<AppB
     return { role: null as string | null, errorResponse: c.json({ error: "Unauthorized" }, 401) };
   }
 
-  const supabase = getSupabase(c.env);
+  const supabase = getSupabaseAdmin(c.env);
 
   const { data, error } = await supabase
     .from("profiles")

@@ -54,7 +54,7 @@ export const createCaseHandler = async (c: AppContext) => {
       caseDate,
     } = parsed.data;
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const authedUser = c.get("user");
 
     // Look up user's organization
@@ -147,7 +147,7 @@ export const createCaseHandler = async (c: AppContext) => {
 
     // Generate human-readable case number
     // Since we can't easily call nextval via supabase-js, use a timestamp-based approach
-    const adminSupabase = getSupabaseAdmin(c.env);
+    const adminSupabase = supabase;
     let caseNumber: string;
 
     // Get the current max case number
@@ -190,6 +190,10 @@ export const createCaseHandler = async (c: AppContext) => {
 
     if (caseError || !newCase) {
       console.error("createCase: case insert error", caseError);
+      // Rollback: delete the patient we just created to avoid orphan records
+      if (!patientId && patient && finalPatientId) {
+        await supabase.from("patients").delete().eq("id", finalPatientId);
+      }
       return c.json({ error: caseError?.message ?? "Unable to create case" }, 500);
     }
 
@@ -230,7 +234,7 @@ export const editCaseHandler = async (c: AppContext) => {
       return c.json({ error: "No fields to update" }, 400);
     }
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
 
     const { data, error } = await supabase
       .from("cases")
@@ -257,7 +261,7 @@ export const deleteCaseHandler = async (c: AppContext) => {
     const caseId = c.req.param("caseId");
     if (!caseId) return c.json({ error: "caseId is required" }, 400);
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
 
     // Soft delete
     const { data, error } = await supabase
@@ -292,7 +296,7 @@ export const logVisitHandler = async (c: AppContext) => {
     }
 
     const { visitDate, notes, amount, paymentMode } = parsed.data;
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
 
     const effectiveVisitDate = visitDate ?? new Date().toISOString();
 
@@ -344,7 +348,7 @@ export const createReportHandler = async (c: AppContext) => {
     }
 
     const { type, content, description } = parsed.data;
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
 
     const { data, error } = await supabase
       .from("case_reports")
@@ -384,7 +388,7 @@ export const doctorDailyCasesHandler = async (c: AppContext) => {
     const start = new Date(dateStr + "T00:00:00.000Z").toISOString();
     const end = new Date(dateStr + "T23:59:59.999Z").toISOString();
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
 
     const { data, error } = await supabase
       .from("cases")
@@ -419,3 +423,189 @@ export const doctorDailyCasesHandler = async (c: AppContext) => {
     return c.json({ error: "Internal Server Error" }, 500);
   }
 };
+
+/**
+ * Get full details of a single case including patient, reports, and visits.
+ */
+export const getCaseDetailHandler = async (c: AppContext) => {
+  try {
+    const caseId = c.req.param("caseId");
+    if (!caseId) return c.json({ error: "caseId is required" }, 400);
+
+    const supabase = getSupabaseAdmin(c.env);
+
+    const { data: caseData, error } = await supabase
+      .from("cases")
+      .select(`
+        id,
+        case_number,
+        organization_id,
+        patient_id,
+        service_type,
+        referred_by,
+        attending_staff,
+        amount,
+        payment_mode,
+        is_deleted,
+        created_at,
+        updated_at,
+        patient:patients (
+          id, name, sex, date_of_birth, age_years, age_months,
+          address_line_1, address_line_2, area, city, pincode,
+          guardian_name, phone, alternate_phone,
+          number_of_boys, number_of_girls, lmp, pregnancy_weeks, pregnancy_days
+        )
+      `)
+      .eq("id", caseId)
+      .single();
+
+    if (error || !caseData) {
+      return c.json({ error: "Case not found" }, 404);
+    }
+
+    // Get reports
+    const { data: reports } = await supabase
+      .from("case_reports")
+      .select("id, description, image_url, report_type, created_at, updated_at")
+      .eq("case_id", caseId)
+      .order("created_at", { ascending: false });
+
+    // Get visits
+    const { data: visits } = await supabase
+      .from("case_visits")
+      .select("id, visit_date, notes, created_at")
+      .eq("case_id", caseId)
+      .order("visit_date", { ascending: false });
+
+    // Get report documents
+    const { data: documents } = await supabase
+      .from("report_documents")
+      .select("id, case_id, file_url, file_name, file_type, notes, created_at")
+      .eq("case_id", caseId)
+      .order("created_at", { ascending: false });
+
+    return c.json({
+      case: caseData,
+      reports: reports ?? [],
+      visits: visits ?? [],
+      documents: documents ?? [],
+    });
+  } catch (err) {
+    console.error("getCaseDetail handler error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+
+/**
+ * List all cases for the organization with search + pagination.
+ * Query params: q (search patient name / case number), page (1-indexed), limit (default 10)
+ */
+export const listAllCasesHandler = async (c: AppContext) => {
+  try {
+    const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Unable to resolve organization" }, 500);
+    }
+
+    const q = c.req.query("q")?.trim() || "";
+    const page = Math.max(1, Number(c.req.query("page") || 1));
+    const limit = Math.min(100, Math.max(1, Number(c.req.query("limit") || 10)));
+    const offset = (page - 1) * limit;
+
+    // Build a base query
+    let query = supabase
+      .from("cases")
+      .select(`
+        id,
+        case_number,
+        patient_id,
+        service_type,
+        referred_by,
+        attending_staff,
+        amount,
+        payment_mode,
+        created_at,
+        patient:patients (
+          id, name, sex, age_years, age_months, phone,
+          address_line_1, city, guardian_name
+        )
+      `, { count: "exact" })
+      .eq("organization_id", profile.organization_id)
+      .eq("is_deleted", false);
+
+    // Apply search filter
+    if (q) {
+      // Search by case number or patient name
+      query = query.or(`case_number.ilike.%${q}%,patient.name.ilike.%${q}%`);
+    }
+
+    const { data, count, error } = await query
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1);
+
+    if (error) {
+      console.error("listAllCases: query error", error);
+
+      // If the .or with foreign table fails, do a simpler query
+      if (q) {
+        const { data: simpleData, count: simpleCount, error: simpleError } = await supabase
+          .from("cases")
+          .select(`
+            id,
+            case_number,
+            patient_id,
+            service_type,
+            referred_by,
+            attending_staff,
+            amount,
+            payment_mode,
+            created_at,
+            patient:patients (
+              id, name, sex, age_years, age_months, phone,
+              address_line_1, city, guardian_name
+            )
+          `, { count: "exact" })
+          .eq("organization_id", profile.organization_id)
+          .eq("is_deleted", false)
+          .ilike("case_number", `%${q}%`)
+          .order("created_at", { ascending: false })
+          .range(offset, offset + limit - 1);
+
+        if (simpleError) {
+          return c.json({ error: simpleError.message }, 500);
+        }
+
+        return c.json({
+          cases: simpleData ?? [],
+          total: simpleCount ?? 0,
+          page,
+          limit,
+          totalPages: Math.ceil((simpleCount ?? 0) / limit),
+        });
+      }
+
+      return c.json({ error: error.message }, 500);
+    }
+
+    return c.json({
+      cases: data ?? [],
+      total: count ?? 0,
+      page,
+      limit,
+      totalPages: Math.ceil((count ?? 0) / limit),
+    });
+  } catch (err) {
+    console.error("listAllCases handler error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+

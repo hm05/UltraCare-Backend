@@ -250,6 +250,7 @@ export const organizationSetupHandler = async (c: AppContext) => {
       organizationEmail,
       registrationNumber,
       website,
+      logoUrl,
       pricing,
     } = parseResult.data;
 
@@ -275,6 +276,7 @@ export const organizationSetupHandler = async (c: AppContext) => {
         address: organizationAddress ?? null,
         phone: organizationPhone ?? null,
         email: organizationEmail ?? null,
+        logo_url: logoUrl ?? null,
         registration_number: registrationNumber ?? null,
         website: website ?? null,
       })

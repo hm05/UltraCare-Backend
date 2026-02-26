@@ -17,7 +17,8 @@ type AppContext = Context<AppBindings>;
  */
 export const uploadReportFile = async (c: AppContext) => {
     try {
-        const supabase = getSupabase(c.env);
+        const { getSupabaseAdmin } = await import('../db');
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get('user');
 
         // Get user's profile with role and organization

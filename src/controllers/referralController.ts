@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import Handlebars from "handlebars";
 import type { AppBindings } from "../types/app";
-import { getSupabase } from "../db";
+import { getSupabaseAdmin } from "../db";
 import {
     createReferralDoctorSchema,
     updateReferralDoctorSchema,
@@ -36,7 +36,7 @@ export const registerReferralDoctor = async (c: AppContext) => {
         }
 
         const { doctorName, hospitalName, designation, phone, referralPercentage } = parsed.data;
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         // Get user's organization
@@ -121,7 +121,7 @@ export const registerReferralDoctor = async (c: AppContext) => {
  */
 export const listReferralDoctors = async (c: AppContext) => {
     try {
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile, error: profileError } = await supabase
@@ -145,30 +145,34 @@ export const listReferralDoctors = async (c: AppContext) => {
             return c.json({ error: "Unable to fetch referral doctors" }, 500);
         }
 
-        // Get patient counts for each doctor by matching referred_by field
+        // Get patient counts and amounts for each doctor by matching referred_by field
         const doctorsWithCounts = await Promise.all(
             (doctors || []).map(async (doctor) => {
-                const { count } = await supabase
+                const { data: refCases, count } = await supabase
                     .from("cases")
-                    .select("*", { count: "exact", head: true })
+                    .select("amount", { count: "exact" })
                     .eq("organization_id", profile.organization_id)
                     .eq("referred_by", doctor.doctor_name);
 
+                const totalAmount = (refCases || []).reduce((sum, c) => sum + Number(c.amount ?? 0), 0);
+
                 return {
                     id: doctor.id,
-                    doctorName: doctor.doctor_name,
-                    hospitalName: doctor.hospital_name,
+                    doctor_name: doctor.doctor_name,
+                    hospital_name: doctor.hospital_name,
                     designation: doctor.designation,
-                    referralPercentage: doctor.referral_percentage,
-                    patientCount: count || 0,
-                    createdAt: doctor.created_at,
-                    updatedAt: doctor.updated_at,
+                    phone: doctor.phone,
+                    referral_percentage: doctor.referral_percentage,
+                    case_count: count || 0,
+                    total_amount: totalAmount,
+                    created_at: doctor.created_at,
+                    updated_at: doctor.updated_at,
                 };
             }),
         );
 
-        // Sort by patient count descending
-        doctorsWithCounts.sort((a, b) => b.patientCount - a.patientCount);
+        // Sort by case count descending
+        doctorsWithCounts.sort((a, b) => b.case_count - a.case_count);
 
         return c.json({
             doctors: doctorsWithCounts,
@@ -195,7 +199,7 @@ export const getReferralReport = async (c: AppContext) => {
             return validationErrorResponse(c, parsed.error);
         }
 
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile, error: profileError } = await supabase
@@ -226,8 +230,10 @@ export const getReferralReport = async (c: AppContext) => {
             .select(
                 `
         id,
+        case_number,
         service_type,
         amount,
+        payment_mode,
         created_at,
         patient:patients (
           name
@@ -258,9 +264,12 @@ export const getReferralReport = async (c: AppContext) => {
         const patients = (cases || []).map((caseItem) => {
             const patientData: any = Array.isArray(caseItem.patient) ? caseItem.patient[0] : caseItem.patient;
             return {
+                caseNumber: caseItem.case_number || '—',
                 patientName: patientData?.name || "Unknown",
                 serviceType: caseItem.service_type,
+                paymentMode: caseItem.payment_mode,
                 amount: caseItem.amount || 0,
+                date: caseItem.created_at,
             };
         });
 
@@ -296,7 +305,7 @@ export const exportReferralDoctorPDF = async (c: AppContext) => {
         const query = c.req.query();
 
         // Reuse the getReferralReport logic to get data
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile } = await supabase
@@ -325,6 +334,7 @@ export const exportReferralDoctorPDF = async (c: AppContext) => {
             .select(
                 `
         id,
+        case_number,
         service_type,
         amount,
         created_at,
@@ -350,9 +360,11 @@ export const exportReferralDoctorPDF = async (c: AppContext) => {
             const patientData: any = Array.isArray(caseItem.patient) ? caseItem.patient[0] : caseItem.patient;
             return {
                 index: index + 1,
+                caseNumber: caseItem.case_number || '—',
                 patientName: patientData?.name || "Unknown",
                 serviceType: caseItem.service_type,
                 amount: caseItem.amount || 0,
+                date: caseItem.created_at,
             };
         });
 
@@ -392,7 +404,7 @@ export const exportReferralDashboard = async (c: AppContext) => {
         const query = c.req.query();
         const format = query.format || "pdf"; // pdf or xlsx
 
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
         const user = c.get("user");
 
         const { data: profile } = await supabase
@@ -495,7 +507,7 @@ export const deleteReferralDoctor = async (c: AppContext) => {
         const doctorId = c.req.param("doctorId");
         if (!doctorId) return c.json({ error: "doctorId is required" }, 400);
 
-        const supabase = getSupabase(c.env);
+        const supabase = getSupabaseAdmin(c.env);
 
         const { data, error } = await supabase
             .from("referral_doctors")
