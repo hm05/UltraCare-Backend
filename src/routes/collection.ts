@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
+import { doctorOnly } from "../middleware/role";
 import {
     getCollectionInformation,
     exportCollectionPDF,
@@ -11,8 +12,9 @@ import {
 
 const collection = new Hono<AppBindings>();
 
-// Protect all collection routes with authentication
+// Protect all collection routes with authentication + doctor role
 collection.use("*", authMiddleware);
+collection.use("*", doctorOnly);
 
 // Get collection information (with optional date range)
 collection.get("/collection", getCollectionInformation);

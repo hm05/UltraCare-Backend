@@ -4,16 +4,3 @@ compatibility_date = "2026-01-23"
 compatibility_flags = ["nodejs_compat"]
 
 upload_source_maps = true
-
-[version_metadata]
-binding = "CF_VERSION_METADATA"
-
-[env.stage]
-name = "ultracare-stage"
-main = "src/worker.ts"
-compatibility_flags = ["nodejs_compat"]
-
-[env.production]
-name = "ultracare-prod"
-main = "src/worker.ts"
-compatibility_flags = ["nodejs_compat"]

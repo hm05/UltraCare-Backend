@@ -10,10 +10,12 @@ export const serviceTypeEnum = z.enum([
 ]);
 
 export const paymentModeEnum = z.enum([
-  "cash",
-  "card",
-  "upi",
-  "other",
+  "Cash",
+  "UPI",
+  "Card",
+  "Cheque",
+  "NEFT",
+  "Other",
 ]);
 
 export const patientBaseSchema = z.object({
@@ -46,7 +48,7 @@ export const createCaseSchema = z
     patientId: z.string().uuid().optional(),
     patient: patientBaseSchema.optional(),
     serviceType: serviceTypeEnum,
-    referredBy: z.string().min(1, "Referred by is required"),
+    referredBy: z.string().optional(),
     attendingStaff: z.string().optional(),
     amount: z
       .coerce

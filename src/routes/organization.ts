@@ -20,7 +20,7 @@ const organizationRoutes = new Hono<AppBindings>();
 organizationRoutes.use("/*", authMiddleware);
 
 // Organization info
-organizationRoutes.get("/organization/info", getOrganizationInfoHandler);
+organizationRoutes.get("/organization/info", doctorOnly, getOrganizationInfoHandler);
 organizationRoutes.put(
   "/organization/info",
   doctorOnly,

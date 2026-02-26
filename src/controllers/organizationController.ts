@@ -7,7 +7,7 @@ type AppContext = Context<AppBindings>;
 
 export const getOrganizationInfoHandler = async (c: AppContext) => {
   try {
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase
@@ -40,7 +40,7 @@ export const getOrganizationInfoHandler = async (c: AppContext) => {
 export const updateOrganizationInfoHandler = async (c: AppContext) => {
   try {
     const json = await c.req.json().catch(() => ({}));
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase
@@ -86,7 +86,7 @@ export const updateOrganizationInfoHandler = async (c: AppContext) => {
 
 export const getPricingHandler = async (c: AppContext) => {
   try {
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase
@@ -125,7 +125,7 @@ export const updatePricingHandler = async (c: AppContext) => {
       return c.json({ error: "Validation failed", details: parsed.error.flatten().fieldErrors }, 400);
     }
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase
@@ -172,7 +172,7 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
     const period = query.period ?? "daily"; // daily | monthly | yearly
     const dateStr = query.date ?? new Date().toISOString().slice(0, 10);
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase
@@ -295,7 +295,7 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
 // ============================================
 export const getReportTemplatesHandler = async (c: AppContext) => {
   try {
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase
@@ -335,7 +335,7 @@ export const upsertReportTemplateHandler = async (c: AppContext) => {
       return c.json({ error: "templateContent is required" }, 400);
     }
 
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase
@@ -377,7 +377,7 @@ export const upsertReportTemplateHandler = async (c: AppContext) => {
 // ============================================
 export const listStaffHandler = async (c: AppContext) => {
   try {
-    const supabase = getSupabase(c.env);
+    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const { data: profile } = await supabase

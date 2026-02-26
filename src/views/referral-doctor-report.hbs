@@ -111,18 +111,20 @@
   <table>
     <thead>
       <tr>
-        <th>S.No</th>
+        <th>Case #</th>
         <th>Patient Name</th>
         <th>Service</th>
+        <th>Date</th>
         <th class="amount">Amount</th>
       </tr>
     </thead>
     <tbody>
       {{#each patients}}
       <tr>
-        <td>{{@index}}</td>
+        <td>{{this.caseNumber}}</td>
         <td>{{this.patientName}}</td>
         <td>{{uppercase this.serviceType}}</td>
+        <td>{{formatDate this.date}}</td>
         <td class="amount">{{currency this.amount}}</td>
       </tr>
       {{/each}}
