@@ -1,15 +1,26 @@
 export interface Env {
-    SENTRY_DSN: string
+    // ─── Sentry ───────────────────────────────────────────────────────────
+    SENTRY_DSN: string;
+    /** "production" | "staging" | "development" */
+    ENVIRONMENT: string;
+    /** Optional: git commit SHA or release tag for Sentry releases */
+    SENTRY_RELEASE?: string;
 
-    SUPABASE_URL: string
-    SUPABASE_ANON_KEY: string
-    SUPABASE_SERVICE_ROLE_KEY: string
+    // ─── Supabase ─────────────────────────────────────────────────────────
+    SUPABASE_URL: string;
+    SUPABASE_ANON_KEY: string;
+    SUPABASE_SERVICE_ROLE_KEY: string;
 
-    // Oracle Cloud Infrastructure Object Storage
-    OCI_TENANCY_ID: string
-    OCI_USER_ID: string
-    OCI_FINGERPRINT: string
-    OCI_REGION: string
-    OCI_NAMESPACE: string
-    OCI_BUCKET_NAME: string
+    // ─── Oracle Cloud Infrastructure Object Storage ────────────────────────
+    OCI_TENANCY_ID: string;
+    OCI_USER_ID: string;
+    OCI_FINGERPRINT: string;
+    OCI_REGION: string;
+    OCI_NAMESPACE: string;
+    OCI_BUCKET_NAME: string;
+    OCI_PRIVATE_KEY: string;
+
+    // ─── Rate Limiting (Cloudflare KV) ────────────────────────────────────
+    // Bind a KV namespace called RATE_LIMIT_KV in wrangler.toml
+    RATE_LIMIT_KV: KVNamespace;
 }

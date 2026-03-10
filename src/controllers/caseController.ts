@@ -6,6 +6,7 @@ import {
   editCaseSchema,
   logVisitSchema,
   createReportSchema,
+  createDocumentSchema,
   dailyCasesQuerySchema,
 } from "../schemas/case";
 
@@ -754,6 +755,185 @@ export const listAllCasesHandler = async (c: AppContext) => {
     });
   } catch (err) {
     console.error("listAllCases handler error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const deleteReportHandler = async (c: AppContext) => {
+  try {
+    const caseId = c.req.param("caseId");
+    const reportId = c.req.param("reportId");
+    if (!caseId || !reportId) return c.json({ error: "caseId and reportId are required" }, 400);
+
+    const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) {
+      return c.json({ error: "Organization not found" }, 403);
+    }
+
+    // Verify case belongs to organization before deleting report
+    const { data: existingCase } = await supabase
+      .from("cases")
+      .select("id")
+      .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (!existingCase) {
+      return c.json({ error: "Case not found" }, 404);
+    }
+
+    const { error } = await supabase
+      .from("case_reports")
+      .delete()
+      .eq("id", reportId)
+      .eq("case_id", caseId);
+
+    if (error) {
+      console.error("deleteReport error:", error);
+      return c.json({ error: error.message || "Failed to delete report" }, 500);
+    }
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      user_id: authedUser.id,
+      action: "deleted_report",
+      entity_type: "case",
+      entity_id: caseId,
+      details: { report_id: reportId }
+    });
+
+    return c.json({ message: "Report deleted successfully" });
+  } catch (err) {
+    console.error("deleteReport handler error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const createDocumentHandler = async (c: AppContext) => {
+  try {
+    const caseId = c.req.param("caseId");
+    if (!caseId) return c.json({ error: "caseId is required" }, 400);
+
+    const json = await c.req.json().catch(() => ({}));
+    const parsed = createDocumentSchema.safeParse(json);
+
+    if (!parsed.success) {
+      return validationErrorResponse(c, parsed.error);
+    }
+
+    const { fileUrl, fileName, fileType, notes } = parsed.data;
+    const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) return c.json({ error: "Organization not found" }, 403);
+
+    // Verify case belongs to org
+    const { data: existingCase } = await supabase
+      .from("cases")
+      .select("id")
+      .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (!existingCase) return c.json({ error: "Case not found" }, 404);
+
+    const { data, error } = await supabase
+      .from("report_documents")
+      .insert({
+        case_id: caseId,
+        file_url: fileUrl,
+        file_name: fileName,
+        file_type: fileType || "other",
+        notes: notes || null
+      })
+      .select("id, case_id, file_url, file_name, file_type, notes, created_at")
+      .single();
+
+    if (error || !data) {
+      console.error("createDocument insert error:", error);
+      return c.json({ error: error?.message || "Failed to create document" }, 500);
+    }
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      user_id: authedUser.id,
+      action: "added_document",
+      entity_type: "case",
+      entity_id: caseId,
+      details: { file_name: fileName }
+    });
+
+    return c.json({ message: "Document added successfully", document: data }, 201);
+  } catch (err) {
+    console.error("createDocument handler error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const deleteDocumentHandler = async (c: AppContext) => {
+  try {
+    const caseId = c.req.param("caseId");
+    const documentId = c.req.param("documentId");
+    if (!caseId || !documentId) return c.json({ error: "caseId and documentId are required" }, 400);
+
+    const supabase = getSupabaseAdmin(c.env);
+    const authedUser = c.get("user");
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", authedUser.id)
+      .single();
+
+    if (!profile?.organization_id) return c.json({ error: "Organization not found" }, 403);
+
+    // Verify case belongs to organization before deleting document
+    const { data: existingCase } = await supabase
+      .from("cases")
+      .select("id")
+      .eq("id", caseId)
+      .eq("organization_id", profile.organization_id)
+      .single();
+
+    if (!existingCase) return c.json({ error: "Case not found" }, 404);
+
+    const { error } = await supabase
+      .from("report_documents")
+      .delete()
+      .eq("id", documentId)
+      .eq("case_id", caseId);
+
+    if (error) {
+      console.error("deleteDocument error:", error);
+      return c.json({ error: error.message || "Failed to delete document" }, 500);
+    }
+
+    await supabase.from("activity_logs").insert({
+      organization_id: profile.organization_id,
+      user_id: authedUser.id,
+      action: "deleted_document",
+      entity_type: "case",
+      entity_id: caseId,
+      details: { document_id: documentId }
+    });
+
+    return c.json({ message: "Document deleted successfully" });
+  } catch (err) {
+    console.error("deleteDocument handler error:", err);
     return c.json({ error: "Internal Server Error" }, 500);
   }
 };

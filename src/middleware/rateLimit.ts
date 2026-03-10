@@ -1,84 +1,112 @@
 import { createMiddleware } from "hono/factory";
+import type { AppBindings } from "../types/app";
 
-// Simple in-memory rate limiters.
-// NOTE: For Cloudflare Workers, this memory is per-isolate and
-// should be complemented with a KV/Redis-based solution in production.
+// ─── Configuration ─────────────────────────────────────────────────────────
+const REGISTER_LIMIT = 5;
+const REGISTER_WINDOW_SEC = 10 * 60; // 10 minutes
 
-const REGISTER_RATE_LIMIT = 5;
-const REGISTER_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_LIMIT = 10;
+const LOGIN_WINDOW_SEC = 10 * 60; // 10 minutes
 
-const LOGIN_RATE_LIMIT = 10;
-const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+// ─── KV-backed rate limiter ────────────────────────────────────────────────
+// Uses Cloudflare KV so limits are shared across all Worker instances/isolates.
+// Falls back to allow if KV is unavailable (fail-open to avoid locking out users).
 
-type RateRecord = { count: number; resetAt: number };
-
-const registerStore = new Map<string, RateRecord>();
-const loginStore = new Map<string, RateRecord>();
-
-function getClientIp(c: any) {
+function getClientIp(c: any): string {
   return (
     c.req.header("CF-Connecting-IP") ??
-    c.req.header("X-Forwarded-For") ??
+    c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ??
     "unknown"
   );
 }
 
-function checkRateLimit(
-  store: Map<string, RateRecord>,
-  ip: string,
+async function checkKvRateLimit(
+  kv: KVNamespace | undefined,
+  key: string,
   limit: number,
-  windowMs: number,
-) {
-  const now = Date.now();
-  const record = store.get(ip);
-
-  if (!record || record.resetAt < now) {
-    store.set(ip, { count: 1, resetAt: now + windowMs });
+  windowSec: number,
+): Promise<{ allowed: boolean; remaining: number; retryAfterSec?: number }> {
+  // Fail-open: if KV binding is missing (e.g. local dev), allow the request
+  if (!kv) {
     return { allowed: true, remaining: limit - 1 };
   }
 
-  if (record.count >= limit) {
-    return { allowed: false, remaining: 0, retryAfterMs: record.resetAt - now };
-  }
+  try {
+    const raw = await kv.get(key);
+    const now = Math.floor(Date.now() / 1000);
 
-  record.count++;
-  return { allowed: true, remaining: limit - record.count };
+    if (!raw) {
+      // First request in this window
+      await kv.put(key, JSON.stringify({ count: 1, resetAt: now + windowSec }), {
+        expirationTtl: windowSec,
+      });
+      return { allowed: true, remaining: limit - 1 };
+    }
+
+    const record: { count: number; resetAt: number } = JSON.parse(raw);
+
+    if (record.resetAt < now) {
+      // Window expired — reset
+      await kv.put(key, JSON.stringify({ count: 1, resetAt: now + windowSec }), {
+        expirationTtl: windowSec,
+      });
+      return { allowed: true, remaining: limit - 1 };
+    }
+
+    if (record.count >= limit) {
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSec: record.resetAt - now,
+      };
+    }
+
+    record.count++;
+    await kv.put(key, JSON.stringify(record), {
+      expirationTtl: record.resetAt - now,
+    });
+    return { allowed: true, remaining: limit - record.count };
+  } catch (err) {
+    // KV error — fail-open with a warning log (Sentry will catch this)
+    console.error("[RateLimit] KV error, failing open:", err);
+    return { allowed: true, remaining: limit };
+  }
 }
 
-export const rateLimitRegister = createMiddleware(async (c, next) => {
+export const rateLimitRegister = createMiddleware<AppBindings>(async (c, next) => {
   const ip = getClientIp(c);
-  const result = checkRateLimit(
-    registerStore,
-    ip,
-    REGISTER_RATE_LIMIT,
-    REGISTER_WINDOW_MS,
-  );
+  const key = `rl:register:${ip}`;
+  const kv = (c.env as any)?.RATE_LIMIT_KV as KVNamespace | undefined;
+
+  const result = await checkKvRateLimit(kv, key, REGISTER_LIMIT, REGISTER_WINDOW_SEC);
 
   if (!result.allowed) {
-    return c.json(
-      { error: "Too many registration attempts. Try later." },
-      429,
-    );
+    c.header("Retry-After", String(result.retryAfterSec ?? REGISTER_WINDOW_SEC));
+    c.header("X-RateLimit-Limit", String(REGISTER_LIMIT));
+    c.header("X-RateLimit-Remaining", "0");
+    return c.json({ error: "Too many registration attempts. Please try again later." }, 429);
   }
 
+  c.header("X-RateLimit-Limit", String(REGISTER_LIMIT));
+  c.header("X-RateLimit-Remaining", String(result.remaining));
   return next();
 });
 
-export const rateLimitLogin = createMiddleware(async (c, next) => {
+export const rateLimitLogin = createMiddleware<AppBindings>(async (c, next) => {
   const ip = getClientIp(c);
-  const result = checkRateLimit(
-    loginStore,
-    ip,
-    LOGIN_RATE_LIMIT,
-    LOGIN_WINDOW_MS,
-  );
+  const key = `rl:login:${ip}`;
+  const kv = (c.env as any)?.RATE_LIMIT_KV as KVNamespace | undefined;
+
+  const result = await checkKvRateLimit(kv, key, LOGIN_LIMIT, LOGIN_WINDOW_SEC);
 
   if (!result.allowed) {
-    return c.json(
-      { error: "Too many login attempts. Please try again later." },
-      429,
-    );
+    c.header("Retry-After", String(result.retryAfterSec ?? LOGIN_WINDOW_SEC));
+    c.header("X-RateLimit-Limit", String(LOGIN_LIMIT));
+    c.header("X-RateLimit-Remaining", "0");
+    return c.json({ error: "Too many login attempts. Please try again later." }, 429);
   }
 
+  c.header("X-RateLimit-Limit", String(LOGIN_LIMIT));
+  c.header("X-RateLimit-Remaining", String(result.remaining));
   return next();
 });

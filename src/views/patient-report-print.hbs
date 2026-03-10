@@ -2,282 +2,588 @@
 <html lang="en">
 
 <head>
-    <meta charset="utf-8" />
-    <title>Patient Report - {{patient.name}}</title>
-    <style>
-        @media print {
-            @page {
-                margin: 1cm;
-            }
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patient Report — {{patient.name}}</title>
+  <style>
+    /* ─── Print Setup ─────────────────────────────────────────────────────── */
+    @page {
+      size: A4;
+      margin: 16mm 15mm 20mm;
+    }
 
-            body {
-                margin: 0;
-            }
+    @media print {
+      .no-print {
+        display: none !important;
+      }
 
-            .no-print {
-                display: none !important;
-            }
+      body {
+        margin: 0;
+        background: #fff;
+      }
 
-            .content-block {
-                border: 1px solid #e5e7eb !important;
-                page-break-inside: avoid;
-            }
-        }
+      .report-block,
+      .patient-section,
+      .case-section {
+        page-break-inside: avoid;
+      }
 
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            margin: 40px auto;
-            max-width: 800px;
-            color: #1a1a1a;
-            line-height: 1.5;
-            padding: 0 20px;
-        }
+      .page-break {
+        page-break-before: always;
+      }
 
-        .header {
-            border-bottom: 2px solid #e5e7eb;
-            padding-bottom: 24px;
-            margin-bottom: 32px;
-        }
+      .doc-header {
+        border-bottom: 2.5pt solid #000 !important;
+      }
+    }
 
-        h1 {
-            margin: 0 0 4px;
-            font-size: 28px;
-            font-weight: 700;
-            color: #111827;
-        }
+    /* ─── Base ────────────────────────────────────────────────────────────── */
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-        .meta {
-            font-size: 14px;
-            color: #6b7280;
-            margin: 0;
-        }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #000;
+      background: #f0f2f5;
+    }
 
-        .clinic-info {
-            font-size: 15px;
-            font-weight: 600;
-            color: #374151;
-            margin-bottom: 4px;
-        }
+    /* ─── Page wrapper ───────────────────────────────────────────────────── */
+    .page-wrapper {
+      max-width: 820px;
+      margin: 32px auto;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.10);
+      overflow: hidden;
+    }
 
-        h2 {
-            margin: 32px 0 16px;
-            font-size: 18px;
-            color: #374151;
-            border-bottom: 1px solid #f3f4f6;
-            padding-bottom: 8px;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-        }
+    @media print {
+      .page-wrapper {
+        max-width: 100%;
+        margin: 0;
+        box-shadow: none;
+        border-radius: 0;
+        border: none;
+      }
+    }
 
-        h3 {
-            margin: 16px 0 8px;
-            font-size: 16px;
-            color: #4b5563;
-        }
+    /* ─── Print Button ───────────────────────────────────────────────────── */
+    .print-btn {
+      position: fixed;
+      top: 20px;
+      right: 24px;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 20px;
+      background: #111;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20);
+      transition: background 0.15s;
+    }
 
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 24px;
-            font-size: 15px;
-        }
+    .print-btn:hover {
+      background: #333;
+    }
 
-        td {
-            padding: 10px 12px;
-            vertical-align: top;
-            border-bottom: 1px solid #f9fafb;
-        }
+    /* ─── Header (Minimal for Letterhead) ────────────────────────────────── */
+    .doc-header {
+      padding: 24px 32px 18px;
+      border-bottom: 2px solid #000;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+    }
 
-        .label {
-            font-weight: 600;
-            width: 35%;
-            color: #4b5563;
-        }
+    .clinic-block {
+      flex: 1;
+    }
 
-        .content-block {
-            background: #f9fafb;
-            padding: 20px;
-            border-radius: 8px;
-            margin-bottom: 20px;
-            border: 1px solid #f3f4f6;
-        }
+    .clinic-name {
+      font-size: 22px;
+      font-weight: 800;
+      color: #000;
+      letter-spacing: -0.4px;
+      margin-bottom: 2px;
+    }
 
-        .report-image {
-            max-width: 100%;
-            margin-top: 16px;
-            border-radius: 6px;
-            border: 1px solid #e5e7eb;
-        }
+    .clinic-sub {
+      font-size: 12px;
+      color: #333;
+      margin-bottom: 1px;
+    }
 
-        .signature-box {
-            margin-top: 60px;
-            display: flex;
-            justify-content: flex-end;
-        }
+    .report-meta {
+      text-align: right;
+      flex-shrink: 0;
+    }
 
-        .signature {
-            text-align: right;
-            padding-top: 16px;
-            border-top: 1px dashed #d1d5db;
-            min-width: 250px;
-        }
+    .report-title-label {
+      font-size: 18px;
+      font-weight: 800;
+      color: #000;
+      letter-spacing: -0.4px;
+      margin-bottom: 4px;
+    }
 
-        .footer {
-            margin-top: 64px;
-            padding-top: 16px;
-            border-top: 1px solid #e5e7eb;
-            font-size: 12px;
-            color: #9ca3af;
-            text-align: center;
-        }
+    .report-date {
+      font-size: 11.5px;
+      color: #333;
+    }
 
-        .print-button {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            padding: 10px 20px;
-            background-color: #111827;
-            color: white;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 14px;
-            font-weight: 600;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-            transition: background-color 0.2s;
-        }
+    .case-badge {
+      display: inline-block;
+      margin-top: 6px;
+      color: #000;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 0;
+      letter-spacing: 0.5px;
+    }
 
-        .print-button:hover {
-            background-color: #374151;
-        }
-    </style>
-    <script>
-        function printReport() {
-            window.print();
-        }
-    </script>
+    /* ─── Thin accent stripe (Removed) ───────────────────────────────────── */
+    .header-stripe {
+      display: none;
+    }
+
+    /* ─── Body ───────────────────────────────────────────────────────────── */
+    .doc-body {
+      padding: 26px 32px 36px;
+    }
+
+    /* ─── Section header ─────────────────────────────────────────────────── */
+    .section-header {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #000;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #000;
+      margin-bottom: 12px;
+    }
+
+    /* ─── Two-column patient grid ────────────────────────────────────────── */
+    .patient-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+      border: 1px solid #000;
+      overflow: hidden;
+      font-size: 13px;
+    }
+
+    .grid-cell {
+      padding: 9px 14px;
+      border-bottom: 1px solid #000;
+      border-right: 1px solid #000;
+    }
+
+    .grid-cell:nth-child(even) {
+      border-right: none;
+    }
+
+    .grid-cell.full-width {
+      grid-column: 1 / -1;
+      border-right: none;
+    }
+
+    .grid-cell:last-child,
+    .grid-cell:nth-last-child(2):not(.full-width) {
+      border-bottom: none;
+    }
+
+    .grid-cell.full-width:last-child {
+      border-bottom: none;
+    }
+
+    .cell-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #333;
+      margin-bottom: 2px;
+    }
+
+    .cell-value {
+      font-weight: 500;
+      color: #000;
+    }
+
+    /* ─── Case summary bar ───────────────────────────────────────────────── */
+    .case-bar {
+      display: flex;
+      gap: 0;
+      border: 1px solid #000;
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+
+    .case-bar-item {
+      flex: 1;
+      padding: 12px 16px;
+      border-right: 1px solid #000;
+    }
+
+    .case-bar-item:last-child {
+      border-right: none;
+    }
+
+    .case-bar-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #333;
+      margin-bottom: 4px;
+    }
+
+    .case-bar-value {
+      font-size: 13px;
+      font-weight: 700;
+      color: #000;
+    }
+
+    /* ─── Report blocks ──────────────────────────────────────────────────── */
+    .report-block {
+      border: 1px solid #000;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .report-block-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 16px;
+      border-bottom: 1px solid #000;
+    }
+
+    .rb-type {
+      font-size: 12px;
+      font-weight: 700;
+      color: #000;
+    }
+
+    .rb-date {
+      font-size: 11px;
+      color: #333;
+    }
+
+    .report-block-body {
+      padding: 16px 18px;
+    }
+
+    .report-text {
+      white-space: pre-wrap;
+      font-size: 14px;
+      line-height: 1.75;
+      color: #000;
+    }
+
+    .report-note {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #333;
+      font-style: italic;
+      border-left: 2px solid #000;
+      padding-left: 10px;
+    }
+
+    .report-image {
+      margin-top: 14px;
+      max-width: 100%;
+      border: 1px solid #000;
+    }
+
+    /* ─── Documents table ────────────────────────────────────────────────── */
+    .docs-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      border: 1px solid #000;
+      overflow: hidden;
+    }
+
+    .docs-table th {
+      text-align: left;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #000;
+      padding: 9px 14px;
+      border-bottom: 1px solid #000;
+    }
+
+    .docs-table td {
+      padding: 9px 14px;
+      vertical-align: top;
+      border-bottom: 1px solid #000;
+      color: #000;
+    }
+
+    .docs-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    /* ─── Signature ──────────────────────────────────────────────────────── */
+    .signature-area {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 48px;
+    }
+
+    .sig-box {
+      min-width: 240px;
+      text-align: center;
+    }
+
+    .sig-spacer {
+      height: 52px;
+    }
+
+    .sig-line {
+      border-top: 1.5px solid #000;
+      margin-bottom: 8px;
+    }
+
+    .sig-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #000;
+    }
+
+    .sig-sub {
+      font-size: 11.5px;
+      color: #333;
+      margin-top: 2px;
+    }
+
+    /* ─── Footer ─────────────────────────────────────────────────────────── */
+    .doc-footer {
+      margin-top: 36px;
+      padding-top: 12px;
+      border-top: 1px solid #e4e8ef;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: #aaa;
+    }
+
+    .doc-footer strong {
+      color: #999;
+    }
+
+    /* ─── Divider ─────────────────────────────────────────────────────────── */
+    .section-gap {
+      margin-bottom: 24px;
+    }
+  </style>
 </head>
 
 <body>
-    <button class="print-button no-print" onclick="printReport()">Print Report</button>
 
-    <div class="header">
+  <button class="print-btn no-print" onclick="window.print()">⎙ Print</button>
+
+  <div class="page-wrapper">
+
+    <!-- ─── Header ──────────────────────────────────────────────────────── -->
+    <div class="doc-header">
+      <div class="clinic-block">
         {{#if organizationName}}
-        <div class="clinic-info">{{organizationName}}</div>
+        <div class="clinic-name">{{organizationName}}</div>
+        {{else}}
+        <div class="clinic-name">UltraCare</div>
         {{/if}}
-        <h1>Diagnostic Report</h1>
-        <p class="meta">Generated: {{generatedAt}}</p>
+        <div class="clinic-sub">Diagnostic &amp; Imaging Centre</div>
+      </div>
+      <div class="report-meta">
+        <div class="report-title-label">Diagnostic Report</div>
+        <div class="report-date">Generated: {{generatedAt}}</div>
+        <div><span class="case-badge">{{case.id}}</span></div>
+      </div>
     </div>
+    <div class="header-stripe"></div>
 
-    <h2>Patient Information</h2>
-    <table>
-        <tr>
-            <td class="label">Name</td>
-            <td>{{patient.name}}</td>
-        </tr>
-        <tr>
-            <td class="label">Age</td>
-            <td>{{patient.age}}</td>
-        </tr>
-        <tr>
-            <td class="label">Address</td>
-            <td>{{patient.address}}</td>
-        </tr>
-        <tr>
-            <td class="label">Guardian</td>
-            <td>{{patient.guardian_name}}</td>
-        </tr>
-        <tr>
-            <td class="label">Phone</td>
-            <td>{{patient.phone}}</td>
-        </tr>
-    </table>
+    <div class="doc-body">
 
-    <h2>Case Details</h2>
-    <table>
-        <tr>
-            <td class="label">Case Number</td>
-            <td>{{case.id}}</td>
-        </tr>
-        <tr>
-            <td class="label">Service Type</td>
-            <td>{{case.service_type}}</td>
-        </tr>
-        <tr>
-            <td class="label">Referred By</td>
-            <td>{{case.referred_by}}</td>
-        </tr>
-        <tr>
-            <td class="label">Case Date</td>
-            <td>{{case.created_at}}</td>
-        </tr>
-    </table>
-
-    <h2>Primary Report</h2>
-    <div class="content-block">
-        <h3>{{report.type}}</h3>
-        {{#if report.content}}
-        <div style="white-space: pre-wrap; font-size: 15px;">{{report.content}}</div>
-        {{/if}}
-        {{#if report.description}}
-        <p class="meta" style="margin-top:12px;">Notes: {{report.description}}</p>
-        {{/if}}
-        {{#if report.image_url}}
-        <img src="{{report.image_url}}" alt="Report Image" class="report-image" />
-        {{/if}}
-        <p class="meta" style="margin-top:16px;">Recorded: {{report.created_at}}</p>
-    </div>
-
-    {{#if allReports.length}}
-    <h2>Additional Reports</h2>
-    {{#each allReports}}
-    <div class="content-block">
-        <h3>{{type}}</h3>
-        {{#if content}}
-        <div style="white-space: pre-wrap; font-size: 15px;">{{content}}</div>
-        {{/if}}
-        {{#if description}}
-        <p class="meta" style="margin-top:12px;">Notes: {{description}}</p>
-        {{/if}}
-        {{#if image_url}}
-        <img src="{{image_url}}" alt="Attached Media" class="report-image" />
-        {{/if}}
-        <p class="meta" style="margin-top:16px;">Recorded: {{created_at}}</p>
-    </div>
-    {{/each}}
-    {{/if}}
-
-    {{#if documents.length}}
-    <h2>Attached Documents</h2>
-    <table>
-        {{#each documents}}
-        <tr>
-            <td class="label" style="width: 40%">{{file_name}}</td>
-            <td>
-                {{notes}}
-                <div class="meta" style="margin-top: 4px;">{{created_at}}</div>
-            </td>
-        </tr>
-        {{/each}}
-    </table>
-    {{/if}}
-
-    {{#if doctor}}
-    <div class="signature-box no-print" style="display:block; text-align:right;">
-        <!-- Used for on-screen padding, printing applies special breaks -->
-    </div>
-    <div class="signature-box">
-        <div class="signature">
-            <strong>{{doctor.name}}</strong><br />
-            <span class="meta">{{doctor.email}}</span>
+      <!-- ─── Patient Information ─────────────────────────────────────────── -->
+      <div class="patient-section section-gap">
+        <div class="section-header">Patient Information</div>
+        <div class="patient-grid">
+          <div class="grid-cell">
+            <div class="cell-label">Full Name</div>
+            <div class="cell-value">{{patient.name}}</div>
+          </div>
+          <div class="grid-cell">
+            <div class="cell-label">Age / Sex</div>
+            <div class="cell-value">{{patient.age}}</div>
+          </div>
+          <div class="grid-cell">
+            <div class="cell-label">Guardian / Husband</div>
+            <div class="cell-value">{{patient.guardian_name}}</div>
+          </div>
+          <div class="grid-cell">
+            <div class="cell-label">Phone</div>
+            <div class="cell-value">{{patient.phone}}</div>
+          </div>
+          {{#if patient.address}}
+          <div class="grid-cell full-width">
+            <div class="cell-label">Address</div>
+            <div class="cell-value">{{patient.address}}</div>
+          </div>
+          {{/if}}
         </div>
-    </div>
-    {{/if}}
+      </div>
 
-    <div class="footer">
-        This is a computer-generated medical record and does not require a physical signature.<br />
+      <!-- ─── Case Details ────────────────────────────────────────────────── -->
+      <div class="case-section section-gap">
+        <div class="section-header">Case Details</div>
+        <div class="case-bar">
+          <div class="case-bar-item">
+            <div class="case-bar-label">Service</div>
+            <div class="case-bar-value"><span class="pill pill-blue">{{case.service_type}}</span></div>
+          </div>
+          <div class="case-bar-item">
+            <div class="case-bar-label">Referred By</div>
+            <div class="case-bar-value">{{case.referred_by}}</div>
+          </div>
+          <div class="case-bar-item">
+            <div class="case-bar-label">Payment Mode</div>
+            <div class="case-bar-value">{{case.payment_mode}}</div>
+          </div>
+          <div class="case-bar-item">
+            <div class="case-bar-label">Date</div>
+            <div class="case-bar-value">{{case.created_at}}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ─── Primary Report ──────────────────────────────────────────────── -->
+      <div class="section-gap">
+        <div class="section-header">Findings / Report</div>
+        {{#if report.content}}
+        <div class="report-block">
+          <div class="report-block-head">
+            <span class="rb-type">{{report.type}}</span>
+            <span class="rb-date">{{report.created_at}}</span>
+          </div>
+          <div class="report-block-body">
+            <div class="report-text">{{report.content}}</div>
+            {{#if report.description}}
+            <div class="report-note">{{report.description}}</div>
+            {{/if}}
+            {{#if report.image_url}}
+            <img src="{{report.image_url}}" alt="Scan Image" class="report-image" />
+            {{/if}}
+          </div>
+        </div>
+        {{else if report.image_url}}
+        <div class="report-block">
+          <div class="report-block-head">
+            <span class="rb-type">{{report.type}}</span>
+            <span class="rb-date">{{report.created_at}}</span>
+          </div>
+          <div class="report-block-body">
+            {{#if report.description}}
+            <div class="report-note" style="margin-bottom: 12px;">{{report.description}}</div>
+            {{/if}}
+            <img src="{{report.image_url}}" alt="Scan Image" class="report-image" />
+          </div>
+        </div>
+        {{/if}}
+      </div>
+
+      <!-- ─── Additional Reports ──────────────────────────────────────────── -->
+      {{#if allReports.length}}
+      <div class="section-gap">
+        <div class="section-header">Additional Reports</div>
+        {{#each allReports}}
+        <div class="report-block">
+          <div class="report-block-head">
+            <span class="rb-type">{{type}}</span>
+            <span class="rb-date">{{created_at}}</span>
+          </div>
+          <div class="report-block-body">
+            {{#if content}}
+            <div class="report-text">{{content}}</div>
+            {{/if}}
+            {{#if description}}
+            <div class="report-note">{{description}}</div>
+            {{/if}}
+            {{#if image_url}}
+            <img src="{{image_url}}" alt="Attached Image" class="report-image" />
+            {{/if}}
+          </div>
+        </div>
+        {{/each}}
+      </div>
+      {{/if}}
+
+      <!-- ─── Attached Documents ──────────────────────────────────────────── -->
+      {{#if documents.length}}
+      <div class="section-gap">
+        <div class="section-header">Attached Documents</div>
+        <table class="docs-table">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Notes</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each documents}}
+            <tr>
+              <td>{{file_name}}</td>
+              <td>{{notes}}</td>
+              <td>{{created_at}}</td>
+            </tr>
+            {{/each}}
+          </tbody>
+        </table>
+      </div>
+      {{/if}}
+
+      <!-- ─── Signature ───────────────────────────────────────────────────── -->
+      {{#if doctor}}
+      <div class="signature-area">
+        <div class="sig-box">
+          <div class="sig-spacer"></div>
+          <div class="sig-line"></div>
+          <div class="sig-name">{{doctor.name}}</div>
+          <div class="sig-sub">Consulting Radiologist</div>
+          <div class="sig-sub">{{doctor.email}}</div>
+        </div>
+      </div>
+      {{/if}}
+
+      <!-- ─── Footer ──────────────────────────────────────────────────────── -->
+      <div class="doc-footer">
+        <span>This is a computer-generated record and does not require a physical signature.</span>
         <strong>Powered by UltraCare</strong>
-    </div>
+      </div>
+
+    </div><!-- /.doc-body -->
+  </div><!-- /.page-wrapper -->
+
 </body>
 
 </html>

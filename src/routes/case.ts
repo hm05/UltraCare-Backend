@@ -11,6 +11,9 @@ import {
   doctorDailyCasesHandler,
   listAllCasesHandler,
   getCaseDetailHandler,
+  deleteReportHandler,
+  createDocumentHandler,
+  deleteDocumentHandler,
 } from "../controllers/caseController";
 import {
   exportReportHtmlHandler,
@@ -19,6 +22,7 @@ import {
   updateReportImage,
   updateReportDescription,
   emailReportHandler,
+  exportFormFHandler,
 } from "../controllers/reportExportController";
 
 const caseRoutes = new Hono<AppBindings>();
@@ -40,6 +44,11 @@ caseRoutes.post("/cases/:caseId/visits", logVisitHandler);
 
 // Reports — doctor only for creation and modification
 caseRoutes.post("/cases/:caseId/reports", doctorOnly, createReportHandler);
+caseRoutes.delete("/cases/:caseId/reports/:reportId", doctorOnly, deleteReportHandler);
+
+// Documents — accessible by both doctor and staff
+caseRoutes.post("/cases/:caseId/documents", createDocumentHandler);
+caseRoutes.delete("/cases/:caseId/documents/:documentId", deleteDocumentHandler);
 
 // Report exports
 caseRoutes.get(
@@ -55,6 +64,10 @@ caseRoutes.get(
 caseRoutes.get(
   "/cases/:caseId/reports/:reportId/print",
   printPatientReport,
+);
+caseRoutes.get(
+  "/cases/:caseId/form-f",
+  exportFormFHandler,
 );
 caseRoutes.post(
   "/cases/:caseId/reports/:reportId/email",

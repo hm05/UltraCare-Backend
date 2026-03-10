@@ -170,7 +170,7 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
   try {
     const query = c.req.query();
     const period = query.period ?? "daily"; // daily | monthly | yearly
-    const dateStr = query.date ?? new Date().toISOString().slice(0, 10);
+    const dateStr = query.date ?? new Date().toLocaleDateString("en-CA");
 
     const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
@@ -191,26 +191,32 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
     switch (period) {
       case "yearly": {
         const year = d.getFullYear();
-        start = `${year}-01-01T00:00:00.000Z`;
-        end = `${year}-12-31T23:59:59.999Z`;
+        start = `${year}-01-01T00:00:00.000+05:30`;
+        end = `${year}-12-31T23:59:59.999+05:30`;
         break;
       }
       case "monthly": {
         const year = d.getFullYear();
         const month = String(d.getMonth() + 1).padStart(2, "0");
-        start = `${year}-${month}-01T00:00:00.000Z`;
+        start = `${year}-${month}-01T00:00:00.000+05:30`;
         const lastDay = new Date(year, d.getMonth() + 1, 0).getDate();
-        end = `${year}-${month}-${lastDay}T23:59:59.999Z`;
+        end = `${year}-${month}-${lastDay}T23:59:59.999+05:30`;
         break;
       }
       default: { // daily
-        start = `${dateStr}T00:00:00.000Z`;
-        end = `${dateStr}T23:59:59.999Z`;
+        start = `${dateStr}T00:00:00.000+05:30`;
+        end = `${dateStr}T23:59:59.999+05:30`;
       }
     }
 
-    // Get all non-deleted cases in the period
-    const { data: cases, error: casesError } = await supabase
+    // Financial Year Logic (April 1 to March 31)
+    const currentMonth = d.getMonth(); // 0 is Jan, 3 is Apr
+    const fyStartYear = currentMonth >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+    const fyStart = `${fyStartYear}-04-01T00:00:00.000+05:30`;
+    const fyEnd = `${fyStartYear + 1}-03-31T23:59:59.999+05:30`;
+
+    // Get all non-deleted cases in the selected period
+    const { data: periodCases, error: periodCasesError } = await supabase
       .from("cases")
       .select("id, service_type, amount, payment_mode, referred_by, created_at")
       .eq("organization_id", profile.organization_id)
@@ -218,14 +224,28 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
       .gte("created_at", start)
       .lte("created_at", end);
 
-    if (casesError) {
-      return c.json({ error: casesError.message }, 500);
+    if (periodCasesError) {
+      return c.json({ error: periodCasesError.message }, 500);
     }
 
-    const allCases = cases ?? [];
+    // Get all non-deleted cases in the Financial Year
+    const { data: fyCases, error: fyCasesError } = await supabase
+      .from("cases")
+      .select("id, amount, referred_by, created_at")
+      .eq("organization_id", profile.organization_id)
+      .eq("is_deleted", false)
+      .gte("created_at", fyStart)
+      .lte("created_at", fyEnd);
 
-    // Total collection
-    const totalCollection = allCases.reduce((sum, c) => sum + Number(c.amount ?? 0), 0);
+    if (fyCasesError) {
+      return c.json({ error: fyCasesError.message }, 500);
+    }
+
+    const allPeriodCases = periodCases ?? [];
+    const allFyCases = fyCases ?? [];
+
+    // Total collection (Financial Year)
+    const totalCollection = allFyCases.reduce((sum, c) => sum + Number(c.amount ?? 0), 0);
 
     // Patient count (total for the org)
     const { count: patientCount } = await supabase
@@ -245,7 +265,7 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
       0,
     );
 
-    // Referral expense
+    // Referral expense (Financial Year)
     const { data: refDoctors } = await supabase
       .from("referral_doctors")
       .select("doctor_name, referral_percentage")
@@ -253,7 +273,7 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
 
     let referralExpense = 0;
     for (const doc of refDoctors ?? []) {
-      const docCases = allCases.filter(
+      const docCases = allFyCases.filter(
         (c) => c.referred_by?.toLowerCase() === doc.doctor_name?.toLowerCase(),
       );
       const docTotal = docCases.reduce((sum, c) => sum + Number(c.amount ?? 0), 0);
@@ -262,9 +282,9 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
 
     const netCollection = totalCollection - staffExpense - referralExpense;
 
-    // Service breakdown
+    // Service breakdown (Selected Period)
     const serviceBreakdown: Record<string, { count: number; amount: number }> = {};
-    for (const caseItem of allCases) {
+    for (const caseItem of allPeriodCases) {
       const st = caseItem.service_type;
       if (!serviceBreakdown[st]) {
         serviceBreakdown[st] = { count: 0, amount: 0 };
@@ -272,6 +292,28 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
       serviceBreakdown[st].count++;
       serviceBreakdown[st].amount += Number(caseItem.amount ?? 0);
     }
+
+    // Weekly Trend (Past 7 days)
+    const weeklyStart = new Date(d);
+    weeklyStart.setDate(d.getDate() - 6);
+    const weeklyStartStr = `${weeklyStart.toLocaleDateString("en-CA")}T00:00:00.000+05:30`;
+
+    const { data: weeklyCases } = await supabase
+      .from("cases")
+      .select("id, created_at")
+      .eq("organization_id", profile.organization_id)
+      .eq("is_deleted", false)
+      .gte("created_at", weeklyStartStr)
+      .lte("created_at", `${dateStr}T23:59:59.999+05:30`);
+
+    const weeklyTrendMap: Record<string, number> = {};
+    for (const c of (weeklyCases ?? [])) {
+      const date = new Date(c.created_at);
+      const istTime = date.getTime() + (5.5 * 60 * 60 * 1000);
+      const istDateStr = new Date(istTime).toISOString().slice(0, 10);
+      weeklyTrendMap[istDateStr] = (weeklyTrendMap[istDateStr] || 0) + 1;
+    }
+    const weeklyTrend = Object.entries(weeklyTrendMap).map(([date, count]) => ({ date, count }));
 
     return c.json({
       period,
@@ -281,8 +323,9 @@ export const getOrganizationDashboardHandler = async (c: AppContext) => {
       staffExpense,
       referralExpense: Math.round(referralExpense * 100) / 100,
       netCollection: Math.round(netCollection * 100) / 100,
-      caseCount: allCases.length,
+      caseCount: allPeriodCases.length,
       serviceBreakdown,
+      weeklyTrend,
     });
   } catch (err) {
     console.error("getOrganizationDashboard error:", err);
