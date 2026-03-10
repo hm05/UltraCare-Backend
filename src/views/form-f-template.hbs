@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Form F - {{patient.first_name}} {{patient.last_name}}</title>
+    <style>
+        @page {
+            size: A4;
+            margin: 15mm;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 11px;
+            line-height: 1.4;
+            color: #000;
+            margin: 0;
+            padding: 0;
+        }
+
+        h1,
+        h2,
+        h3,
+        h4 {
+            text-align: center;
+            margin: 4px 0;
+        }
+
+        h1 {
+            font-size: 16px;
+            font-weight: bold;
+        }
+
+        h2 {
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        h3 {
+            font-size: 12px;
+            font-weight: bold;
+            text-decoration: underline;
+        }
+
+        .center {
+            text-align: center;
+        }
+
+        .bold {
+            font-weight: bold;
+        }
+
+        .section-title {
+            font-weight: bold;
+            margin-top: 15px;
+            margin-bottom: 5px;
+            font-size: 12px;
+        }
+
+        /* Tables for grid layout */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 5px;
+        }
+
+        td {
+            vertical-align: top;
+            padding: 3px 0;
+        }
+
+        .dotted-line {
+            border-bottom: 1px dotted #000;
+            display: inline-block;
+            min-width: 50px;
+        }
+
+        .full-dotted {
+            border-bottom: 1px dotted #000;
+            width: 100%;
+            display: block;
+            height: 14px;
+        }
+
+        /* Specific widths */
+        .w-50 {
+            width: 50%;
+        }
+
+        .w-60 {
+            width: 60%;
+        }
+
+        .w-40 {
+            width: 40%;
+        }
+
+        .pl-10 {
+            padding-left: 10px;
+        }
+
+        .declaration {
+            margin-top: 20px;
+            font-size: 11px;
+        }
+
+        .signature-grid {
+            margin-top: 30px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .flex-row {
+            display: flex;
+            width: 100%;
+            align-items: flex-end;
+            margin-bottom: 5px;
+        }
+
+        .label {
+            white-space: nowrap;
+            margin-right: 5px;
+        }
+
+        .fill {
+            flex-grow: 1;
+            border-bottom: 1px dotted #000;
+            font-weight: bold;
+            padding-bottom: 1px;
+        }
+
+        .indent {
+            margin-left: 20px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>FORM F</h1>
+    <div class="center bold">[SEE PROVISO TO SECTION 4(3), RULE 9(4) AND RULE 10(1A)]</div>
+    <h2>FORM FOR MAINTENANCE OF RECORD IN CASE OF PRENATAL DIAGNOSTIC TEST /PROCEDURE BY</h2>
+    <h2>GENETIC CLINIC / ULTRASOUND CLINIC / IMAGING CENTRE</h2>
+
+    <div class="section-title">Section A : To be filled in for all Diagnostic Procedures Tests :</div>
+
+    <table>
+        <tr>
+            <td class="w-60">
+                <div>1. Name & Complete address of the Genetic Clinic/Ultrasound Clinic/Imaging Centre :</div>
+                <div class="bold" style="margin-top: 5px;">{{organization.name}}</div>
+                <div class="bold">{{organization.address}}</div>
+            </td>
+            <td class="w-40">
+                <div>6. Full Postal Address of the patient with Contact no. (if any) :</div>
+                <div class="full-dotted bold">{{patient.address}}</div>
+                <div class="full-dotted bold">{{patient.phone}}</div>
+                <div class="full-dotted"></div>
+            </td>
+        </tr>
+    </table>
+
+    <div class="flex-row">
+        <span class="label">2. Registration No. :</span>
+        <span class="fill">{{organization.registration_no}}</span>
+    </div>
+
+    <div class="flex-row">
+        <span class="label">3. Patient's Name :</span>
+        <span class="fill">{{patient.first_name}} {{patient.last_name}}</span>
+        <span class="label" style="margin-left: 15px;">Age :</span>
+        <span class="fill" style="max-width: 50px;">{{patient.age}}</span>
+    </div>
+
+    <div>4. Total No of living Children :</div>
+    <div class="indent flex-row">
+        <span class="label">(a) Number of living Sons with age of each living son (in year or months) :</span>
+        <span class="fill"></span>
+    </div>
+    <div class="indent flex-row">
+        <span class="label">(b) Number of living Daughters with age of each living Daughter (in year or months) :</span>
+        <span class="fill"></span>
+    </div>
+
+    <div class="flex-row">
+        <span class="label">5. Husband's/Wife's/Father's/Mother's Name :</span>
+        <span class="fill">{{patient.guardian_name}}</span>
+    </div>
+
+    <div class="flex-row" style="margin-top: 5px;">
+        <span class="label">7. (a) Referred by (Full name and address of Doctor(s)/Genetic Counseling Centre) :</span>
+        <span class="fill">{{referralDoctor.name}}</span>
+    </div>
+    <div class="indent">(Referral Slips to be preserved carefully with Form F)</div>
+    <div class="flex-row">
+        <span class="label">(b) Self Referral by Gynecologist/ Radiologist /Registered Medical Practitioner Conducting
+            the diagnostic procedures</span>
+    </div>
+    <div class="indent">(Referral note with indications and case papers of the patient to be preserved with Form F)
+    </div>
+    <div class="indent bold"><u>(Self-referral does not mean a client coming to a clinic and requesting for the test or
+            the relatives requesting for the test of a pregnant woman)</u></div>
+
+    <div class="flex-row" style="margin-top: 5px;">
+        <span class="label">8. Last Menstrual Period or weeks of pregnancy :</span>
+        <span class="fill"></span>
+    </div>
+
+    <div class="section-title">Section - B: To be filled in for performing noninvasive Diagnostic Procedures/Tests only
+    </div>
+
+    <div class="flex-row">
+        <span class="label">9. Name of the Doctor performing the procedures :</span>
+        <span class="fill">Dr. {{doctor.first_name}} {{doctor.last_name}}</span>
+    </div>
+
+    <div>10. Indications for Diagnostic procedure
+        ....................................................................................................................................................
+    </div>
+    <div class="indent" style="font-size: 10px; text-align: justify; margin-top:3px;">
+        (Specify with reference to the request made in the referral slip or in a self-referral note) (Ultra sonography
+        prenatal diagnosis during pregnancy should only be performed when indicated. The following is the representative
+        list of indications for ultrasound during pregnancy. (Put a "Tick" against the appropriate indications for
+        ultrasound)<br>
+        1) To diagnose intra-uterine and/or ectopic pregnancy and confirm viability. 2) Estimation of gestational age
+        (dating). 3) Detection of number of fetuses and their chorionicity. 4) Suspected pregnancy with IUCD in-situ or
+        suspected pregnancy following contraceptive failure/ MTP failure. 5) Vaginal bleeding/leaking. 6) Follow-up of
+        cases of abortion. 7) Assessment of cervical canal and diameter of internal os. 8) Discrepancy between uterine
+        size and period of amenorrhea. 9) Any suspected adenexal or uterine pathology/abnormality. 10) Detection of
+        chromosomal abnormalities, fetal structural defects and other abnormalities and their follow-up. 11) To evaluate
+        fetal presentation and position. 12) Assessment of liquor amnii. 13) Preterm labor / Preterm premature rupture
+        of membranes. 14) Evaluation of placental position, thickness, grading and abnormalities (Placenta praevia,
+        retro placental hemorrhage, abnormal adherence etc.) 16) Evaluation of umbilical cord - presentation, insertion,
+        nuchal encirclement, number of vessels and presence of true knot. 16) Evaluation of previous Caesarean Section
+        scars. 17) Evaluation of fetal growth parameters, fetal weight and fetal well being. 18) Color flow mapping and
+        duplex Doppler studies. 19) Ultrasound guided procedures such as medical termination of pregnancy, external
+        cephalic version etc. and their follow-up. 20) Adjunct to diagnostic and therapeutic invasive interventions such
+        as chorionic villus sampling (CVS), amniocenteses, fetal blood sampling, fetal blood sampling, fetal skin
+        biopsy, amino infusion, intrauterine infusion, placement of shunts etc. 21) Observation of intra-partum events.
+        22) Medical/surgical conditions complicating pregnancy. 23) Research/scientific studies in recognized
+        institutions.
+    </div>
+
+    <div>11. Procedures carried out (Non invasive) (Put a 'Tick' on the appropriate procedure)</div>
+    <div class="indent">
+        (i) Ultrasound (Important Note : Ultrasound is not indicated/advised/performed to determine the sex of fetus
+        except for diagnosis of sex-linked diseases such as Duchene Muscular Dystrophy, Hemophilia A & B etc.)<br>
+        (ii) Any other (Specify) :
+        ...................................................................................................................
+    </div>
+
+    <div class="flex-row">
+        <span class="label">12. Date on which declaration of pregnant women/person was obtained :</span>
+        <span class="fill">{{date}}</span>
+    </div>
+    <div class="flex-row">
+        <span class="label">13. Date on which Procedures carried out :</span>
+        <span class="fill">{{date}}</span>
+    </div>
+
+    <div>14. Result of the non-invasive procedure carried out (Report in brief of the test including ultrasound carried
+        out) :</div>
+    <div class="full-dotted"></div>
+    <div class="full-dotted"></div>
+
+    <div class="flex-row" style="margin-top: 5px;">
+        <span class="label">15. The result of pre-natal diagnostic procedures was conveyed to :</span>
+        <span class="fill"></span>
+        <span class="label">on :</span>
+        <span class="fill"></span>
+    </div>
+
+    <div class="flex-row">
+        <span class="label">16. Any indication for MTP as per the abnormality detected in the diagnostic
+            procedures/tests :</span>
+        <span class="fill"></span>
+    </div>
+
+    <div class="flex-row" style="margin-top: 10px;">
+        <span class="label">Date : ..............................................</span>
+        <span style="flex-grow:1; text-align:center;">Place : ..............................................</span>
+    </div>
+
+    <div class="section-title pt-3" style="text-align: center;">DECLARATION OF THE PERSON UNDER GOING PRE-NATAL
+        DIAGNOSTIC TEST/ PROCEDURE</div>
+    <div style="text-align: justify;">
+        I Mrs. / Mr. <span class="bold" style="border-bottom: 1px dotted #000; padding: 0 10px;">{{patient.first_name}}
+            {{patient.last_name}}</span> declare that by undergoing Pre-Natal Diagnostic Test/Procedure, I do not want
+        to know the sex of my foetus.
+    </div>
+
+    <div class="signature-grid" style="margin-top: 15px; align-items: flex-end;">
+        <div>
+            Date: {{date}}<br>
+            In Case to Thumb Impression : Identified by (Name) :
+            ..........................................................<br>
+            Relation (if any) : ........................... Address & Contact No. :
+            ..........................................................
+        </div>
+        <div style="text-align: center;">
+            <br>
+            <span
+                style="border-top: 1px dotted #000; padding-top: 5px; display: inline-block; min-width: 250px;">Signature/thumb
+                impression of the person undergoing the pre-natal Diagnostic Test/Procedure</span>
+        </div>
+    </div>
+
+
+    <div class="section-title" style="text-align: center; margin-top:25px;">DECLARATION OF DOCTOR/PERSON CONDUCTING
+        PRE-NATAL DIAGNOSTIC PROCEDURE</div>
+    <div style="text-align: justify;">
+        I DR. <span class="bold">{{doctor.first_name}} {{doctor.last_name}}</span> (name of person conducting
+        ultrasonography / image scanning) declare that while conducting ultrasonography /image scanning on Mrs./Mr.
+        <span class="bold" style="border-bottom: 1px dotted #000; padding: 0 10px;">{{patient.first_name}}
+            {{patient.last_name}}</span> (Name of the pregnant woman or the person undergoing prenatal diagnostic
+        procedure/test), I have neither detected nor disclosed the sex of the foetus to anybody in any manner.
+    </div>
+
+    <div class="signature-grid" style="margin-top: 40px; align-items: flex-end;">
+        <div>
+            Date: {{date}}<br>
+            Place: {{organization.city}}
+        </div>
+        <div style="text-align: center; line-height: 1.2;">
+            <div class="bold">DR. {{doctor.first_name}} {{doctor.last_name}}</div>
+            <div style="font-size: 10px;">M.D. (RADIODIAGNOSIS)</div>
+            <div style="font-size: 10px; margin-top: 3px;">{{organization.name}}</div>
+        </div>
+    </div>
+</body>
+
+</html>

@@ -16,27 +16,27 @@ const htmlTemplateSource = `<!DOCTYPE html>
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         margin: 40px auto;
         max-width: 800px;
-        color: #1a1a1a;
+        color: #000;
         line-height: 1.5;
       }
       .header {
-        border-bottom: 2px solid #e5e7eb;
+        border-bottom: 2px solid #000;
         padding-bottom: 20px;
         margin-bottom: 30px;
       }
-      h1 { margin: 0 0 4px; font-size: 28px; font-weight: 700; color: #111827; }
-      .meta { font-size: 14px; color: #6b7280; margin: 0; }
-      h2 { margin: 24px 0 12px; font-size: 18px; color: #374151; border-bottom: 1px solid #f3f4f6; padding-bottom: 6px; }
-      h3 { margin: 16px 0 8px; font-size: 16px; color: #4b5563; }
+      h1 { margin: 0 0 4px; font-size: 28px; font-weight: 700; color: #000; }
+      .meta { font-size: 14px; color: #333; margin: 0; }
+      h2 { margin: 24px 0 12px; font-size: 18px; color: #000; border-bottom: 1px solid #000; padding-bottom: 6px; }
+      h3 { margin: 16px 0 8px; font-size: 16px; color: #000; }
       table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 15px; }
-      td { padding: 8px 12px; vertical-align: top; border-bottom: 1px solid #f9fafb; }
-      .label { font-weight: 600; width: 35%; color: #4b5563; }
-      .content-block { background: #f9fafb; padding: 16px; border-radius: 6px; margin-bottom: 16px; border: 1px solid #f3f4f6; }
+      td { padding: 8px 12px; vertical-align: top; border-bottom: 1px solid #000; color: #000; }
+      .label { font-weight: 700; width: 35%; color: #333; }
+      .content-block { padding: 16px; margin-bottom: 16px; border: 1px solid #000; }
       .report-item { margin-bottom: 20px; }
-      .signature { margin-top: 60px; padding-top: 20px; border-top: 1px dashed #d1d5db; display: inline-block; min-width: 250px; }
+      .signature { margin-top: 60px; padding-top: 20px; border-top: 1px dashed #000; display: inline-block; min-width: 250px; }
       @media print {
-        body { margin: 0; padding: 20px; }
-        .content-block { border: 1px solid #e5e7eb; }
+        body { margin: 0; padding: 20px; background: #fff; }
+        .content-block { border: 1px solid #000; }
       }
     </style>
   </head>
@@ -357,9 +357,23 @@ export const emailReportHandler = async (c: AppContext) => {
   const html = htmlTemplate(context);
   const subject = `Diagnostic Report for ${context.patient.name}`;
 
+  const attachments: any[] = [];
+
+  if (context.documents && Array.isArray(context.documents)) {
+    context.documents.filter((d: any) => d.file_url).forEach((d: any) => {
+      attachments.push({ filename: d.file_name || 'attachment', path: d.file_url });
+    });
+  }
+
+  if (context.allReports && Array.isArray(context.allReports)) {
+    context.allReports.filter((r: any) => r.image_url).forEach((r: any) => {
+      attachments.push({ filename: `report-${r.id}.jpg`, path: r.image_url });
+    });
+  }
+
   try {
-    await sendMail(c.env, toEmail, subject, html);
-    return c.json({ message: "Email sent successfully" });
+    await sendMail(c.env, toEmail, subject, html, attachments);
+    return c.json({ message: "Email sent successfully with attachments" });
   } catch (err: any) {
     console.error("Failed to send email:", err);
     return c.json({ error: "Failed to send email", details: err.message }, 500);
@@ -698,5 +712,151 @@ export const updateReportDescription = async (c: AppContext) => {
   } catch (err) {
     console.error("updateReportDescription handler error:", err);
     return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+/**
+ * Export Form F (returns HTML for printing)
+ */
+export const exportFormFHandler = async (c: AppContext) => {
+  console.log("Form F handler called with caseId:", c.req.param("caseId"));
+  
+  try {
+    const caseId = c.req.param("caseId");
+
+    if (!caseId) {
+      console.log("Form F error: caseId is required");
+      return c.json({ error: "caseId is required" }, 400);
+    }
+
+    console.log("Form F: Processing case", caseId);
+
+    const supabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+
+    console.log("Form F: User ID", user?.id);
+
+    const { data: orgProfile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!orgProfile?.organization_id) {
+      console.log("Form F error: Organization not found for user", user?.id);
+      return c.json({ error: "Organization not found" }, 403);
+    }
+
+    console.log("Form F: Organization ID", orgProfile.organization_id);
+
+    // Fetch case data first
+    const { data: caseData, error: caseError } = await supabase
+      .from("cases")
+      .select(`
+        id,
+        case_number,
+        organization_id,
+        service_type,
+        referred_by,
+        created_at,
+        patient_id
+      `)
+      .eq("id", caseId)
+      .eq("organization_id", orgProfile.organization_id)
+      .single();
+
+    if (caseError || !caseData) {
+      console.log("Form F error: Case not found", caseError);
+      return c.json({ error: "Case not found" }, 404);
+    }
+
+    console.log("Form F: Case found", caseData.case_number, "Patient ID:", caseData.patient_id);
+
+    // Fetch patient data separately
+    const { data: patientData, error: patientError } = await supabase
+      .from("patients")
+      .select(`
+        id,
+        name,
+        age_years,
+        age_months,
+        address_line_1,
+        area,
+        city,
+        pincode,
+        guardian_name,
+        phone,
+        lmp,
+        pregnancy_weeks,
+        pregnancy_days,
+        number_of_boys,
+        number_of_girls
+      `)
+      .eq("id", caseData.patient_id)
+      .single();
+
+    if (patientError || !patientData) {
+      console.log("Form F error: Patient not found", patientError);
+      return c.json({ error: "Patient not found" }, 404);
+    }
+
+    console.log("Form F: Patient found", patientData.name);
+
+    // Get organization details
+    const { data: org } = await supabase
+      .from("organizations")
+      .select("name, registration_no, address, city")
+      .eq("id", orgProfile.organization_id)
+      .single();
+
+    // Get doctor details
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("first_name, last_name")
+      .eq("id", user.id)
+      .single();
+
+    console.log("Form F: Generating HTML");
+
+    // Since assets bucket is now public, use direct URL for form image
+    const formImageUrl = 'https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bmuzdalqtcix/b/UltraCare-assets/o/formg2020.jpg';
+
+    // Use the Form F generator with direct URL
+    const { generateFormFFromCase } = await import("../utils/formFGenerator");
+
+    const html = await generateFormFFromCase(
+      caseData,
+      patientData,
+      org || {},
+      profile || {},
+      formImageUrl
+    );
+
+    console.log("Form F: HTML generated, length:", html.length);
+
+    // Mark Form F as generated
+    await supabase
+      .from("cases")
+      .update({
+        form_f_generated: true,
+        form_f_generated_at: new Date().toISOString(),
+        form_f_generated_by: user.id,
+      })
+      .eq("id", caseId);
+
+    console.log("Form F: Success, returning HTML");
+
+    return new Response(html, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+      },
+    });
+  } catch (err) {
+    console.error("exportFormFHandler error:", err);
+    return c.json({ 
+      error: "Internal Server Error", 
+      details: err instanceof Error ? err.message : String(err) 
+    }, 500);
   }
 };

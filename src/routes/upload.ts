@@ -4,13 +4,17 @@ import {
     uploadReportFile,
     getSignedUrl,
     deleteReportFile,
-    listFiles
+    listFiles,
+    getSignedUrlHandler
 } from '../controllers/uploadController';
 
 const uploadRoutes = new Hono();
 
 // Upload file (both doctor and staff)
 uploadRoutes.post('/file', authMiddleware, uploadReportFile);
+
+// Get signed URL for any file URL (both doctor and staff)
+uploadRoutes.get('/signed-url', authMiddleware, getSignedUrlHandler);
 
 // Get signed URL for file (both doctor and staff)
 uploadRoutes.get('/file/:filename/url', authMiddleware, getSignedUrl);

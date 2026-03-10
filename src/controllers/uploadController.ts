@@ -257,3 +257,45 @@ export const listFiles = async (c: AppContext) => {
         return c.json({ error: 'Internal Server Error' }, 500);
     }
 };
+/**
+ * Generate signed URL for secure access to private bucket files
+ * GET /api/upload/signed-url?url=<file_url>
+ */
+export const getSignedUrlHandler = async (c: AppContext) => {
+  try {
+    const fileUrl = c.req.query('url');
+    if (!fileUrl) {
+      return c.json({ error: 'File URL is required' }, 400);
+    }
+
+    // Extract object name from URL
+    // URL format: https://objectstorage.region.oraclecloud.com/n/namespace/b/bucket/o/objectName
+    const urlParts = fileUrl.split('/o/');
+    if (urlParts.length !== 2) {
+      return c.json({ error: 'Invalid file URL format' }, 400);
+    }
+
+    const objectName = decodeURIComponent(urlParts[1]);
+
+    // Determine which bucket this file is in
+    let bucketName: string;
+    if (fileUrl.includes('/b/UltraCare-assets/')) {
+      bucketName = 'UltraCare-assets';
+    } else if (fileUrl.includes('/b/UltraCare/')) {
+      bucketName = 'UltraCare';
+    } else {
+      return c.json({ error: 'Unknown bucket in URL' }, 400);
+    }
+
+    const config = ociConfigFromEnv(c.env as any);
+    config.bucketName = bucketName; // Override bucket name for this request
+
+    // Generate signed URL valid for 1 hour
+    const signedUrl = await generatePresignedUrl(config, objectName, 3600);
+
+    return c.json({ signedUrl });
+  } catch (err: any) {
+    console.error('getSignedUrl error:', err);
+    return c.json({ error: err.message || 'Failed to generate signed URL' }, 500);
+  }
+};

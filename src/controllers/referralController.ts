@@ -148,11 +148,12 @@ export const listReferralDoctors = async (c: AppContext) => {
         // Get patient counts and amounts for each doctor by matching referred_by field
         const doctorsWithCounts = await Promise.all(
             (doctors || []).map(async (doctor) => {
+                // Prefer FK join; fall back to text matching for unbackfilled rows
                 const { data: refCases, count } = await supabase
                     .from("cases")
                     .select("amount", { count: "exact" })
                     .eq("organization_id", profile.organization_id)
-                    .eq("referred_by", doctor.doctor_name);
+                    .or(`referral_doctor_id.eq.${doctor.id},and(referral_doctor_id.is.null,referred_by.eq.${doctor.doctor_name})`);
 
                 const totalAmount = (refCases || []).reduce((sum, c) => sum + Number(c.amount ?? 0), 0);
 

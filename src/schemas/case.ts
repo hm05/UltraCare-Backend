@@ -103,6 +103,15 @@ export const createReportSchema = z.object({
 
 export type CreateReportInput = z.infer<typeof createReportSchema>;
 
+export const createDocumentSchema = z.object({
+  fileUrl: z.string().url("Valid file URL is required"),
+  fileName: z.string().min(1, "File name is required"),
+  fileType: z.string().optional(),
+  notes: z.string().optional()
+});
+
+export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
+
 export const patientSearchQuerySchema = z
   .object({
     q: z.string().min(1).optional(),

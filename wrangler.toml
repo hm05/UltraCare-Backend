@@ -4,3 +4,21 @@ compatibility_date = "2026-01-23"
 compatibility_flags = ["nodejs_compat"]
 
 upload_source_maps = true
+
+# ─── KV Namespaces ────────────────────────────────────────────────────────────
+# Create this KV namespace via: npx wrangler kv namespace create RATE_LIMIT_KV
+# Then replace the id below with the output ID.
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[[kv_namespaces]]
+binding = "SYNC_QUEUE"
+id = "e8fd5d93e650455e9ffbf9569226c36c"
+
+# ─── Environment Variables ────────────────────────────────────────────────────
+# Secrets (SUPABASE keys, SENTRY_DSN, OCI keys) are set via:
+#   npx wrangler secret put SECRET_NAME
+# Non-secret vars go here:
+[vars]
+ENVIRONMENT = "production"

@@ -3,6 +3,7 @@ import type { AppBindings } from "../types/app";
 import authRoutes from "./auth";
 import userRoutes from "./user";
 import caseRoutes from "./case";
+import reportRoutes from "./report";
 import patientRoutes from "./patient";
 import organizationRoutes from "./organization";
 import dashboardRoutes from "./dashboard";
@@ -37,7 +38,7 @@ api.route("/api", userRoutes);
  * Case management
  * @external /api/cases (POST, PUT, DELETE)
  * @external /api/cases/:caseId/visits
- * @external /api/cases/:caseId/reports
+ * @external /api/cases/:caseId/reports (legacy)
  * @external /api/cases/:caseId/reports/:reportId/print
  * @external /api/cases/:caseId/reports/:reportId/image
  * @external /api/cases/:caseId/reports/:reportId/description
@@ -46,6 +47,16 @@ api.route("/api", userRoutes);
  * @external /api/doctor/daily-cases
  */
 api.route("/api", caseRoutes);
+
+/**
+ * Clinical Reporting System (New)
+ * @external /api/cases/:caseId/reports (GET, POST, PUT)
+ * @external /api/cases/:caseId/reports/:reportId (GET, PUT)
+ * @external /api/cases/:caseId/reports/:reportId/status (PATCH)
+ * @external /api/reports/:reportId/images (POST, PUT, DELETE)
+ * @external /api/reports/:reportId/images/reorder (POST)
+ */
+api.route("/api", reportRoutes);
 
 /**
  * Patient management
