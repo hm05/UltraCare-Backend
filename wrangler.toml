@@ -10,7 +10,7 @@ upload_source_maps = true
 # Then replace the id below with the output ID.
 [[kv_namespaces]]
 binding = "RATE_LIMIT_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "077126a6be214011b5b280690fa01989"
 
 [[kv_namespaces]]
 binding = "SYNC_QUEUE"
