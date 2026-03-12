@@ -105,6 +105,14 @@
       <span class="label">Period:</span>
       <span>{{formatDate dateRange.startDate}} to {{formatDate dateRange.endDate}}</span>
     </div>
+    <div class="info-row">
+      <span class="label">No. of Patients:</span>
+      <span>{{patients.length}}</span>
+    </div>
+    <div class="info-row">
+      <span class="label">Referral Percentage:</span>
+      <span>{{referralPercentage}}%</span>
+    </div>
   </div>
 
   <h2>Patient List</h2>
@@ -137,11 +145,11 @@
       <span class="total-value">{{currency totalAmount}}</span>
     </div>
     <div class="total-row">
-      <span class="total-label">Referral Amount:</span>
+      <span class="total-label">Amount Payable to Doctor:</span>
       <span class="total-value">{{currency referralAmount}}</span>
     </div>
     <div style="margin-top:16px;text-align:center;font-size:12px;color:#6b7280;">
-      <strong>Powered by UltraCare</strong>
+      <strong>Made with [heart] using UltraCare.</strong>
     </div>
   </div>
 </body>

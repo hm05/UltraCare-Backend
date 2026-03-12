@@ -31,9 +31,13 @@
     "@hono/node-server": "^1.19.9",
     "@sentry/node": "^10.37.0",
     "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
     "@types/node": "^25.0.9",
     "@types/nodemailer": "^7.0.11",
+    "fast-check": "^4.6.0",
+    "jest": "^30.3.0",
     "serverless-http": "^4.0.0",
+    "ts-jest": "^29.4.6",
     "tsx": "^4.7.0",
     "typescript": "^5.9.3",
     "zod": "^4.3.6"

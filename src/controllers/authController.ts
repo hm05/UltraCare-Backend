@@ -144,7 +144,12 @@ export const loginHandler = async (c: AppContext) => {
     });
 
     if (error) {
-      return c.json({ error: error.message }, 401);
+      const msg = error.message || "";
+      // Provide a clearer message when the email has not been verified yet
+      if (msg.toLowerCase().includes("email not confirmed")) {
+        return c.json({ error: "Please verify your email before login" }, 401);
+      }
+      return c.json({ error: msg || "Invalid email or password" }, 401);
     }
 
     // Get profile to check if org setup is complete

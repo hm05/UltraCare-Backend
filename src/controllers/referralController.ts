@@ -373,6 +373,7 @@ export const exportReferralDoctorPDF = async (c: AppContext) => {
             doctorName: doctor.doctor_name,
             hospitalName: doctor.hospital_name,
             designation: doctor.designation,
+            referralPercentage: doctor.referral_percentage,
             dateRange: {
                 startDate: query.startDate || new Date(0).toISOString(),
                 endDate: query.endDate || new Date().toISOString(),

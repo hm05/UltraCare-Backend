@@ -18,9 +18,29 @@ function validationErrorResponse(c: AppContext, error: any) {
 }
 
 /**
- * Generate a sequential, organization-specific case number (e.g., UC-101, UC-102...)
+ * Generate a sequential, organization-specific case number (e.g., ABC-101, ABC-102...)
  */
 async function generateCaseNumber(supabase: any, organizationId: string): Promise<string> {
+  // Derive a stable, organization-specific prefix from the organization name
+  let orgPrefix = "UC";
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("name")
+    .eq("id", organizationId)
+    .maybeSingle();
+
+  if (org?.name) {
+    const words = String(org.name)
+      .split(/\s+/)
+      .filter(Boolean);
+    const initials = words.map((w: string) => w[0]?.toUpperCase() ?? "").join("");
+    const sanitized =
+      (initials || org.name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 3)).toUpperCase();
+    if (sanitized) {
+      orgPrefix = sanitized;
+    }
+  }
+
   const { data, error } = await supabase
     .from("cases")
     .select("case_number")
@@ -29,7 +49,7 @@ async function generateCaseNumber(supabase: any, organizationId: string): Promis
     .limit(50); // Fetch a reasonable chunk to find the absolute numeric max reliably
 
   if (error || !data || data.length === 0) {
-    return "UC-101"; // First logic for this organization starts at UC-101
+    return `${orgPrefix}-101`; // First case for this organization starts at PREFIX-101
   }
 
   // Find the highest parsed numeric subset inside the "UC-" string
@@ -37,7 +57,7 @@ async function generateCaseNumber(supabase: any, organizationId: string): Promis
   for (const row of data) {
     if (!row.case_number) continue;
 
-    // Support "UC-101", "101", etc.
+    // Support "<PREFIX>-101", "UC-101", "101", etc.
     const cleanStr = String(row.case_number).replace(/[^0-9]/g, "");
     if (!cleanStr) continue;
 
@@ -47,7 +67,7 @@ async function generateCaseNumber(supabase: any, organizationId: string): Promis
     }
   }
 
-  return `UC-${maxNum + 1}`;
+  return `${orgPrefix}-${maxNum + 1}`;
 }
 
 export const createCaseHandler = async (c: AppContext) => {
