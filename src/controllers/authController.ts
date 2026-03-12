@@ -429,47 +429,47 @@ export const staffLoginHandler = async (c: AppContext) => {
 
     const { username, password } = parseResult.data;
     const adminSupabase = getSupabaseAdmin(c.env);
+    const supabase = getSupabase(c.env);
 
-    // Look up staff profile by username
-    const { data: profile, error: profileError } = await adminSupabase
+    // Look up all staff profiles with this username (same username can exist in different orgs with different org-specific emails)
+    const { data: profiles, error: profileError } = await adminSupabase
       .from("profiles")
       .select("id, email, role, organization_id, first_name, last_name, change_password_on_login")
       .eq("username", username)
-      .eq("role", "staff")
-      .single();
+      .eq("role", "staff");
 
-    if (profileError || !profile) {
+    if (profileError || !profiles?.length) {
       return c.json({ error: "Invalid username or password" }, 401);
     }
 
-    const pseudoEmail = profile.email;
-    if (!pseudoEmail) {
-      return c.json({ error: "Invalid username or password" }, 401);
+    // Try signing in with each profile's org-specific email until one succeeds
+    for (const profile of profiles) {
+      const email = profile.email;
+      if (!email) continue;
+
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (!error && data?.session) {
+        return c.json({
+          accessToken: data.session.access_token,
+          expiresIn: data.session.expires_in,
+          user: {
+            id: data.user.id,
+            email: data.user.email,
+            role: profile.role,
+            firstName: profile.first_name,
+            lastName: profile.last_name,
+            organizationId: profile.organization_id,
+          },
+          changePasswordRequired: profile.change_password_on_login,
+        });
+      }
     }
 
-    const supabase = getSupabase(c.env);
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: pseudoEmail,
-      password,
-    });
-
-    if (error) {
-      return c.json({ error: "Invalid username or password" }, 401);
-    }
-
-    return c.json({
-      accessToken: data.session.access_token,
-      expiresIn: data.session.expires_in,
-      user: {
-        id: data.user.id,
-        email: data.user.email,
-        role: profile.role,
-        firstName: profile.first_name,
-        lastName: profile.last_name,
-        organizationId: profile.organization_id,
-      },
-      changePasswordRequired: profile.change_password_on_login,
-    });
+    return c.json({ error: "Invalid username or password" }, 401);
   } catch (err) {
     console.error("staffLogin handler error:", err);
     return c.json({ error: "Internal Server Error" }, 500);
@@ -526,8 +526,9 @@ export const createStaffHandler = async (c: AppContext) => {
       return c.json({ error: "Username already taken in this organization" }, 409);
     }
 
-    // Generate pseudo-email
-    const pseudoEmail = `${username}@staff.ultracare.internal`;
+    // Organization-specific pseudo-email so the same username in different orgs gets a unique auth identity
+    const orgSuffix = String(callerProfile.organization_id).replace(/-/g, "");
+    const pseudoEmail = `${username}.${orgSuffix}@staff.ultracare.internal`;
 
     // Create auth user
     const { data: authData, error: authError } =
