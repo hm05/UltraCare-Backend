@@ -1,20 +1,41 @@
 import Handlebars from "handlebars";
-import { readFileSync } from "fs";
-import { join, dirname } from "path";
-import { fileURLToPath } from "url";
+import {
+    collectionReportTemplate,
+    collectionReportModifiedTemplate,
+    referralDoctorTemplate,
+    referralDashboardTemplate,
+    reportHtmlTemplate,
+    reportMarkdownTemplate,
+    patientReportPrintTemplate,
+} from "./pdfTemplates";
+
+// In-memory template registry — avoids fs access in Cloudflare Workers.
+const TEMPLATE_SOURCES: Record<string, string> = {
+    "collection-report.hbs": collectionReportTemplate,
+    "collection-report-modified.hbs": collectionReportModifiedTemplate,
+    "referral-doctor-report.hbs": referralDoctorTemplate,
+    "referral-dashboard.hbs": referralDashboardTemplate,
+    "report.html.hbs": reportHtmlTemplate,
+    "report.md.hbs": reportMarkdownTemplate,
+    "patient-report-print.hbs": patientReportPrintTemplate,
+};
+
+const TEMPLATE_CACHE: Record<string, HandlebarsTemplateDelegate> = {};
 
 /**
- * Load and compile a Handlebars template from the views directory
+ * Load and compile a Handlebars template from the in-memory registry
  */
 export function loadTemplate(templateName: string): HandlebarsTemplateDelegate {
-    // For ES modules
-    const __filename = fileURLToPath(import.meta.url);
-    const __dirname = dirname(__filename);
+    if (TEMPLATE_CACHE[templateName]) return TEMPLATE_CACHE[templateName];
 
-    const templatePath = join(__dirname, "..", "views", templateName);
-    const templateSource = readFileSync(templatePath, "utf-8");
+    const source = TEMPLATE_SOURCES[templateName];
+    if (!source) {
+        throw new Error(`Template '${templateName}' is not registered in TEMPLATE_SOURCES.`);
+    }
 
-    return Handlebars.compile(templateSource);
+    const compiled = Handlebars.compile(source);
+    TEMPLATE_CACHE[templateName] = compiled;
+    return compiled;
 }
 
 /**

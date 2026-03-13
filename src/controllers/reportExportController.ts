@@ -802,10 +802,10 @@ export const exportFormFHandler = async (c: AppContext) => {
 
     console.log("Form F: Patient found", patientData.name);
 
-    // Get organization details
+    // Get organization details (registration_number and phone for Form F)
     const { data: org } = await supabase
       .from("organizations")
-      .select("name, registration_no, address, city")
+      .select("name, registration_number, address, city, phone, form_f_image_url, form_f_config")
       .eq("id", orgProfile.organization_id)
       .single();
 
@@ -818,18 +818,33 @@ export const exportFormFHandler = async (c: AppContext) => {
 
     console.log("Form F: Generating HTML");
 
-    // Since assets bucket is now public, use direct URL for form image
-    const formImageUrl = 'https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bmuzdalqtcix/b/UltraCare-assets/o/formg2020.jpg';
+    // Organization's own Form F image or default
+    const defaultFormImageUrl = "https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bmuzdalqtcix/b/UltraCare-assets/o/formg2020.jpg";
+    const formImageUrl = (org as any)?.form_f_image_url || defaultFormImageUrl;
+    const formFConfig = (org as any)?.form_f_config ?? {};
 
-    // Use the Form F generator with direct URL
+    // Optional: use a specific doctor for Form F (e.g. default_doctor_id) else current user
+    let doctorProfile = profile;
+    const defaultDoctorId = formFConfig?.default_doctor_id;
+    if (defaultDoctorId && defaultDoctorId !== user.id) {
+      const { data: docProfile } = await supabase
+        .from("profiles")
+        .select("first_name, last_name")
+        .eq("id", defaultDoctorId)
+        .eq("organization_id", orgProfile.organization_id)
+        .maybeSingle();
+      if (docProfile) doctorProfile = docProfile;
+    }
+
     const { generateFormFFromCase } = await import("../utils/formFGenerator");
 
     const html = await generateFormFFromCase(
       caseData,
       patientData,
       org || {},
-      profile || {},
-      formImageUrl
+      doctorProfile || {},
+      formImageUrl,
+      formFConfig
     );
 
     console.log("Form F: HTML generated, length:", html.length);
