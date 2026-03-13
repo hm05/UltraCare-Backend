@@ -61,6 +61,8 @@ export const updateOrganizationInfoHandler = async (c: AppContext) => {
     if (json.logoUrl !== undefined) updates.logo_url = json.logoUrl;
     if (json.registrationNumber !== undefined) updates.registration_number = json.registrationNumber;
     if (json.website !== undefined) updates.website = json.website;
+    if (json.formFImageUrl !== undefined) updates.form_f_image_url = json.formFImageUrl || null;
+    if (json.formFConfig !== undefined) updates.form_f_config = json.formFConfig;
 
     if (Object.keys(updates).length === 0) {
       return c.json({ error: "No fields to update" }, 400);
@@ -70,7 +72,7 @@ export const updateOrganizationInfoHandler = async (c: AppContext) => {
       .from("organizations")
       .update(updates)
       .eq("id", profile.organization_id)
-      .select("id, name, address, phone, email, logo_url, registration_number, website")
+      .select("id, name, address, phone, email, logo_url, registration_number, website, form_f_image_url, form_f_config")
       .single();
 
     if (error || !data) {
