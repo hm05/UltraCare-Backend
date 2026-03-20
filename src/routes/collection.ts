@@ -13,22 +13,40 @@ import {
 const collection = new Hono<AppBindings>();
 
 // Protect all collection routes with authentication + doctor role
-collection.use("*", authMiddleware);
-collection.use("*", doctorOnly);
+collection.use(
+    "*", 
+    authMiddleware,
+    doctorOnly,
+);
 
-// Get collection information (with optional date range)
-collection.get("/collection", getCollectionInformation);
-
-// Export collection report as PDF
-collection.get("/collection/export/pdf", exportCollectionPDF);
-
-// Export collection report as Excel
-collection.get("/collection/export/xlsx", exportCollectionExcel);
+// Get collection information
+collection.get(
+    "/",
+    getCollectionInformation
+);
 
 // Export collection report as Markdown
-collection.get("/collection/export/md", exportCollectionMarkdown);
+collection.get(
+    "/export/md",
+    exportCollectionMarkdown
+);
 
-// Export modified collection (with cash deduction)
-collection.post("/collection/export/modified", exportModifiedCollection);
+// Export collection report as PDF
+collection.get(
+    "/export/pdf",
+    exportCollectionPDF
+);
+
+// Export collection report as Excel
+collection.get(
+    "/export/xlsx",
+    exportCollectionExcel
+);
+
+// Export modified collection
+collection.post(
+    "/export/modified",
+    exportModifiedCollection
+);
 
 export default collection;

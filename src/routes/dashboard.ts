@@ -7,12 +7,23 @@ import { getDoctorDashboard, getStaffDashboard } from "../controllers/dashboardC
 const dashboard = new Hono<AppBindings>();
 
 // Protect all dashboard routes with authentication
-dashboard.use("*", authMiddleware);
-
-// Doctor dashboard
-dashboard.get("/dashboard/doctor", doctorOnly, getDoctorDashboard);
+dashboard.use(
+    "/*",
+    authMiddleware
+);
 
 // Staff dashboard
-dashboard.get("/dashboard/staff", staffOnly, getStaffDashboard);
+dashboard.get(
+    "/staff",
+    staffOnly,
+    getStaffDashboard
+);
+
+// Doctor dashboard
+dashboard.get(
+    "/doctor",
+    doctorOnly,
+    getDoctorDashboard
+);
 
 export default dashboard;

@@ -10,19 +10,39 @@ import {
 
 const uploadRoutes = new Hono();
 
-// Upload file (both doctor and staff)
-uploadRoutes.post('/file', authMiddleware, uploadReportFile);
-
-// Get signed URL for any file URL (both doctor and staff)
-uploadRoutes.get('/signed-url', authMiddleware, getSignedUrlHandler);
-
-// Get signed URL for file (both doctor and staff)
-uploadRoutes.get('/file/:filename/url', authMiddleware, getSignedUrl);
-
-// Delete file (doctor only - checked in controller)
-uploadRoutes.delete('/file/:filename/delete', authMiddleware, deleteReportFile);
+uploadRoutes.use(
+    "/*",
+    authMiddleware,
+)
 
 // List files for organization (both doctor and staff)
-uploadRoutes.get('/files', authMiddleware, listFiles);
+uploadRoutes.get(
+    "/file",
+    listFiles
+);
+
+// Upload file (both doctor and staff)
+uploadRoutes.post(
+    "/file",
+    uploadReportFile
+);
+
+// Get signed URL for any file URL (both doctor and staff)
+uploadRoutes.get(
+    "/signed-url",
+    getSignedUrlHandler
+);
+
+// Get signed URL for file (both doctor and staff)
+uploadRoutes.get(
+    "/:filename",
+    getSignedUrl
+);
+
+// Delete file (doctor only - checked in controller)
+uploadRoutes.delete(
+    "/:filename",
+    deleteReportFile
+);
 
 export default uploadRoutes;

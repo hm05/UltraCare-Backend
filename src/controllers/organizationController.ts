@@ -1,9 +1,128 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
 import { getSupabase, getSupabaseAdmin } from "../db";
-import { organizationPricingSchema } from "../schemas/organization";
+import { organizationPricingSchema, createStaffSchema, organizationSetupSchema } from "../schemas/organization";
+import { DEFAULT_REPORT_TEMPLATES } from "../services/organizationService";
 
 type AppContext = Context<AppBindings>;
+
+/**
+ * Organization Setup — called after registration + email verification.
+ * Creates the organization, links it to the doctor profile, sets pricing, and seeds default report templates.
+ */
+export const organizationSetupHandler = async (c: AppContext) => {
+  try {
+    const json = await c.req.json().catch(() => ({}));
+    const parseResult = organizationSetupSchema.safeParse(json);
+
+    if (!parseResult.success) {
+      const errors = parseResult.error.flatten().fieldErrors;
+      return c.json({ error: "Validation failed", details: errors }, 400);
+    }
+
+    const {
+      organizationName,
+      organizationAddress,
+      organizationPhone,
+      organizationEmail,
+      registrationNumber,
+      website,
+      logoUrl,
+      pricing,
+    } = parseResult.data;
+
+    const adminSupabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+
+    // Check if user already has an organization
+    const { data: existingProfile } = await adminSupabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", user.id)
+      .single();
+
+    if (existingProfile?.organization_id) {
+      return c.json({ error: "Organization already set up" }, 409);
+    }
+
+    // 1. Create the organization
+    const { data: orgData, error: orgError } = await adminSupabase
+      .from("organizations")
+      .insert({
+        name: organizationName,
+        address: organizationAddress ?? null,
+        phone: organizationPhone ?? null,
+        email: organizationEmail ?? null,
+        logo_url: logoUrl ?? null,
+        registration_number: registrationNumber ?? null,
+        website: website ?? null,
+      })
+      .select("id")
+      .single();
+
+    if (orgError || !orgData) {
+      console.error("Organization insert error:", orgError);
+      return c.json({ error: orgError?.message ?? "Organization setup failed" }, 500);
+    }
+
+    // 2. Link organization to the doctor profile
+    const { error: linkError } = await adminSupabase
+      .from("profiles")
+      .update({ organization_id: orgData.id })
+      .eq("id", user.id);
+
+    if (linkError) {
+      console.error("Profile org link error:", linkError);
+      await adminSupabase.from("organizations").delete().eq("id", orgData.id);
+      return c.json({ error: linkError.message ?? "Failed to link organization" }, 500);
+    }
+
+    // 3. Optionally create organization pricing settings
+    let savedPricing = null;
+    if (pricing) {
+      const { data: pricingData, error: pricingError } = await adminSupabase
+        .from("organization_settings")
+        .insert({
+          organization_id: orgData.id,
+          xray_price: pricing.xrayPrice ?? null,
+          ct_price: pricing.ctPrice ?? null,
+          mri_price: pricing.mriPrice ?? null,
+          sonography_price: pricing.sonographyPrice ?? null,
+          obs_sonography_price: pricing.obsSonographyPrice ?? null,
+          default_price: pricing.defaultPrice ?? null,
+        })
+        .select("xray_price, ct_price, mri_price, sonography_price, obs_sonography_price, default_price")
+        .single();
+
+      if (!pricingError && pricingData) {
+        savedPricing = pricingData;
+      }
+    }
+
+    // 4. Seed default report templates for this organization
+    const templateInserts = Object.entries(DEFAULT_REPORT_TEMPLATES).map(
+      ([reportType, templateContent]) => ({
+        organization_id: orgData.id,
+        report_type: reportType,
+        template_content: templateContent,
+      }),
+    );
+
+    await adminSupabase.from("report_templates").insert(templateInserts);
+
+    return c.json(
+      {
+        message: "Organization setup complete",
+        organizationId: orgData.id,
+        ...(savedPricing ? { pricing: savedPricing } : {}),
+      },
+      201,
+    );
+  } catch (err) {
+    console.error("Organization setup handler error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
 
 export const getOrganizationInfoHandler = async (c: AppContext) => {
   try {
@@ -449,6 +568,108 @@ export const listStaffHandler = async (c: AppContext) => {
     return c.json({ staff: data ?? [] });
   } catch (err) {
     console.error("listStaff error:", err);
+    return c.json({ error: "Internal Server Error" }, 500);
+  }
+};
+
+export const createStaffHandler = async (c: AppContext) => {
+  try {
+    const json = await c.req.json().catch(() => ({}));
+    const parseResult = createStaffSchema.safeParse(json);
+
+    if (!parseResult.success) {
+      const errors = parseResult.error.flatten().fieldErrors;
+      return c.json({ error: "Validation failed", details: errors }, 400);
+    }
+
+    const { username, password, firstName, lastName, phone, salary, changePasswordOnLogin } =
+      parseResult.data;
+
+    const adminSupabase = getSupabaseAdmin(c.env);
+    const callerUser = c.get("user");
+
+    // Look up caller's profile to get their organization and verify role
+    const { data: callerProfile, error: profileError } = await adminSupabase
+      .from("profiles")
+      .select("organization_id, role")
+      .eq("id", callerUser.id)
+      .single();
+
+    if (profileError || !callerProfile) {
+      return c.json({ error: "Unable to resolve your profile" }, 500);
+    }
+
+    if (callerProfile.role !== "doctor" && callerProfile.role !== "admin") {
+      return c.json({ error: "Forbidden — only doctors/admins can create staff" }, 403);
+    }
+
+    if (!callerProfile.organization_id) {
+      return c.json({ error: "You must belong to an organization before creating staff" }, 400);
+    }
+
+    // Check if username already exists in this organization
+    const { data: existing } = await adminSupabase
+      .from("profiles")
+      .select("id")
+      .eq("organization_id", callerProfile.organization_id)
+      .eq("username", username)
+      .maybeSingle();
+
+    if (existing) {
+      return c.json({ error: "Username already taken in this organization" }, 409);
+    }
+
+    // Organization-specific pseudo-email so the same username in different orgs gets a unique auth identity
+    const orgSuffix = String(callerProfile.organization_id).replace(/-/g, "");
+    const pseudoEmail = `${username}.${orgSuffix}@staff.ultracare.internal`;
+
+    // Create auth user
+    const { data: authData, error: authError } =
+      await adminSupabase.auth.admin.createUser({
+        email: pseudoEmail,
+        password,
+        email_confirm: true,
+      });
+
+    if (authError || !authData.user) {
+      console.error("createStaff: auth error:", authError);
+      return c.json({ error: authError?.message ?? "Unable to create staff user" }, 400);
+    }
+
+    // Insert profile row
+    const { data: staffProfile, error: insertError } = await adminSupabase
+      .from("profiles")
+      .insert({
+        id: authData.user.id,
+        email: pseudoEmail,
+        username,
+        first_name: firstName,
+        last_name: lastName,
+        phone: phone ?? null,
+        salary: salary ?? null,
+        role: "staff",
+        organization_id: callerProfile.organization_id,
+        change_password_on_login: changePasswordOnLogin ?? false,
+      })
+      .select("id, username, first_name, last_name, phone, salary, role, organization_id, change_password_on_login")
+      .single();
+
+    if (insertError) {
+      console.error("createStaff: profile insert error:", insertError);
+      await adminSupabase.auth.admin.deleteUser(authData.user.id);
+      return c.json({ error: insertError.message ?? "Profile setup failed" }, 500);
+    }
+
+    return c.json(
+      {
+        message: "Staff user created successfully",
+        user: { id: authData.user.id, username },
+        profile: staffProfile,
+      },
+      201,
+    );
+  } catch (err) {
+    console.error("createStaff handler error:", err);
     return c.json({ error: "Internal Server Error" }, 500);
   }
 };

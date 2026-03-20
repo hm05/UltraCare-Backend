@@ -14,27 +14,43 @@ import {
 const referralRoutes = new Hono<AppBindings>();
 
 // All routes require authentication + doctor role
-referralRoutes.use("/*", authMiddleware);
+referralRoutes.use(
+    "/*",
+    authMiddleware
+);
 
-referralRoutes.post("/referral/doctors", doctorOnly, registerReferralDoctor);
-referralRoutes.get("/referral/doctors", doctorOnly, listReferralDoctors);
 referralRoutes.get(
-    "/referral/doctors/:doctorId/report",
+    "/doctors",
     doctorOnly,
-    getReferralReport,
+    listReferralDoctors
 );
-referralRoutes.get(
-    "/referral/doctors/:doctorId/export/pdf",
+
+referralRoutes.post(
+    "/doctors",
     doctorOnly,
-    exportReferralDoctorPDF,
+    registerReferralDoctor
 );
+
 referralRoutes.delete(
     "/referral/doctors/:doctorId",
     doctorOnly,
     deleteReferralDoctor,
 );
+
 referralRoutes.get(
-    "/referral/dashboard/export",
+    "/doctors/:doctorId/report",
+    doctorOnly,
+    getReferralReport,
+);
+
+referralRoutes.get(
+    "/doctors/:doctorId/export/pdf",
+    doctorOnly,
+    exportReferralDoctorPDF,
+);
+
+referralRoutes.get(
+    "/dashboard/export",
     doctorOnly,
     exportReferralDashboard,
 );

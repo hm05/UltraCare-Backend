@@ -16,80 +16,104 @@ import logRoutes from "./log";
 const api = new Hono<AppBindings>();
 
 /**
- * Authentication endpoints
- * @external /api/login
- * @external /api/register
- * @external /api/organization/setup
- * @external /api/admin/reset-password
- * @external /api/staff/create
- * @external /api/staff/login
- * @external /api/staff/forgot-password
+ * Health check endpoint
+ * @external /api/health
  */
-api.route("/api", authRoutes);
+api.get("/health", (c) => {
+  return c.json({ status: "ok" });
+});
+
+/**
+ * Debug Sentry endpoint
+ * @external /api/debug-sentry
+ */
+api.get("/debug-sentry", () => {
+  throw new Error("Debug Sentry error");
+});
+
+/**
+ * Authentication endpoints
+ * @external /api/auth/doctor-login
+ * @external /api/auth/doctor-register
+ * @external /api/auth/staff-login
+ * @external /api/auth/staff-forgot-password
+ * @external /api/auth/admin-reset-password
+ */
+api.route("/auth", authRoutes);
 
 /**
  * User details
- * @external /api/me
- * @external /api/profile
+ * @external /api/user (GET, PUT)
+ * @external /api/user/picture
  */
-api.route("/api", userRoutes);
+api.route("/user", userRoutes);
 
 /**
  * Case management
- * @external /api/cases (POST, PUT, DELETE)
+ * @external /api/cases (GET, POST)
+ * @external /api/cases/:caseId (GET, PUT, DELETE)
  * @external /api/cases/:caseId/visits
- * @external /api/cases/:caseId/reports (legacy)
+ * @external /api/cases/:caseId/reports
+ * @external /api/cases/:caseId/reports/:reportId
+ * @external /api/cases/:caseId/reports/:reportId/email
  * @external /api/cases/:caseId/reports/:reportId/print
  * @external /api/cases/:caseId/reports/:reportId/image
  * @external /api/cases/:caseId/reports/:reportId/description
  * @external /api/cases/:caseId/reports/:reportId/export/html
  * @external /api/cases/:caseId/reports/:reportId/export/md
- * @external /api/doctor/daily-cases
+ * @external /api/cases/:caseId/form-f
+ * @external /api/cases/:caseId/documents
+ * @external /api/cases/:caseId/documents/:documentId 
+ * @external /api/cases/today
  */
-api.route("/api", caseRoutes);
+api.route("/cases", caseRoutes);
 
 /**
- * Clinical Reporting System (New)
- * @external /api/cases/:caseId/reports (GET, POST, PUT)
- * @external /api/cases/:caseId/reports/:reportId (GET, PUT)
- * @external /api/cases/:caseId/reports/:reportId/status (PATCH)
- * @external /api/reports/:reportId/images (POST, PUT, DELETE)
- * @external /api/reports/:reportId/images/reorder (POST)
+ * Clinical Reporting System
+ * @external /api/reports/:caseId (GET, POST)
+ * @external /api/reports/:caseId/:reportId (GET, PUT)
+ * @external /api/reports/:caseId/:reportId/status (PATCH)
+ * @external /api/reports/:caseId/:reportId/images (POST, PUT, DELETE)
+ * @external /api/reports/:caseId/:reportId/images/reorder (POST)
  */
-api.route("/api", reportRoutes);
+api.route("/reports", reportRoutes);
 
 /**
  * Patient management
  * @external /api/patients/search
  * @external /api/patients/:patientId/chronology
  */
-api.route("/api", patientRoutes);
+api.route("/patients", patientRoutes);
 
 /**
  * Organization management
- * @external /api/organization/info
- * @external /api/organization/dashboard
- * @external /api/organization/settings/pricing
- * @external /api/organization/templates
- * @external /api/organization/staff
+ * @external /api/organization/setup (POST)
+ * @external /api/organization/info (GET, PUT)
+ * @external /api/organization/dashboard (GET)
+ * @external /api/organization/settings/pricing (GET, PUT)
+ * @external /api/organization/templates (GET)
+ * @external /api/organization/templates/:reportType (PUT)
+ * @external /api/organization/staff (GET, POST)
+ * @external /api/organization/staff/:staffId (DELETE)
  */
-api.route("/api", organizationRoutes);
+api.route("/organization", organizationRoutes);
 
 /**
  * Dashboards
- * @external /api/dashboard/staff
- * @external /api/dashboard/doctor
+ * @external /api/dashboard/staff (GET)
+ * @external /api/dashboard/doctor (GET)
  */
-api.route("/api", dashboardRoutes);
+api.route("/dashboard", dashboardRoutes);
 
 /**
  * Referral doctors
- * @external /api/referral/doctors (POST, GET, DELETE)
- * @external /api/referral/doctors/:doctorId/report
- * @external /api/referral/doctors/:doctorId/export/pdf
- * @external /api/referral/dashboard/export
+ * @external /api/referral/doctors (POST, GET)
+ * @external /api/referral/doctors/:doctorId (DELETE)
+ * @external /api/referral/doctors/:doctorId/report (GET)
+ * @external /api/referral/doctors/:doctorId/export/pdf (GET)
+ * @external /api/referral/dashboard/export (GET)
  */
-api.route("/api", referralRoutes);
+api.route("/referral", referralRoutes);
 
 /**
  * Collection reports
@@ -99,27 +123,26 @@ api.route("/api", referralRoutes);
  * @external /api/collection/export/xlsx
  * @external /api/collection/export/modified
  */
-api.route("/api", collectionRoutes);
+api.route("/collection", collectionRoutes);
 
 /**
  * File uploads (OCI)
- * @external /api/upload/file
- * @external /api/upload/files
- * @external /api/upload/file/:filename/url
- * @external /api/upload/file/:filename/delete
+ * @external /api/upload/file (GET, POST)
+ * @external /api/upload/signed-url (GET)
+ * @external /api/upload/:filename (GET, DELETE)
  */
-api.route("/api/upload", uploadRoutes);
+api.route("/upload", uploadRoutes);
 
 /**
  * Contact form (public)
  * @external /api/contact
  */
-api.route("/api", contactRoutes);
+api.route("/contact", contactRoutes);
 
 /**
  * Activity Logs
  * @external /api/logs
  */
-api.route("/api/logs", logRoutes);
+api.route("/logs", logRoutes);
 
 export default api;
