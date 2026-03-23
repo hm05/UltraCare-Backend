@@ -58,15 +58,13 @@ app.onError((err, c) => {
     stack: err.stack,
   });
 
+  // Send to Sentry for error tracking
+  Sentry.captureException(err);
+
   return c.json(
     { error: "An unexpected error occurred. Please try again." },
     500,
   );
-});
-
-app.onError((err, c) => {
-  Sentry.captureException(err);
-  return c.json({ error: "Internal Server Error" }, 500);
 });
 
 export default app;

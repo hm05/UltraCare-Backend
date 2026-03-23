@@ -1,0 +1,165 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Constants
+// ─────────────────────────────────────────────────────────────────────────────
+
+const RESEND_API_URL = "https://api.resend.com/emails";
+const TEAM_INBOX     = "ultracare@nexeo-security.tech";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ServiceResult<T> {
+  data?: T;
+  error?: string;
+  status?: number;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Private helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Notification email sent to the UltraCare team inbox.
+ */
+function buildTeamNotificationEmail(
+  name: string,
+  email: string,
+  subject: string | null | undefined,
+  message: string,
+): string {
+  return `
+    <div style="font-family: sans-serif; max-width: 600px; margin: auto;">
+      <h2 style="color: #1a1a2e;">New Contact Request</h2>
+      <table style="width:100%; border-collapse: collapse;">
+        <tr>
+          <td style="padding: 8px; font-weight: bold; width: 100px;">Name</td>
+          <td style="padding: 8px;">${name}</td>
+        </tr>
+        <tr style="background:#f5f5f5;">
+          <td style="padding: 8px; font-weight: bold;">Email</td>
+          <td style="padding: 8px;">${email}</td>
+        </tr>
+        <tr>
+          <td style="padding: 8px; font-weight: bold;">Subject</td>
+          <td style="padding: 8px;">${subject ?? "—"}</td>
+        </tr>
+        <tr style="background:#f5f5f5;">
+          <td style="padding: 8px; font-weight: bold; vertical-align: top;">Message</td>
+          <td style="padding: 8px; white-space: pre-wrap;">${message}</td>
+        </tr>
+      </table>
+    </div>
+  `;
+}
+
+/**
+ * Thank-you email sent back to the person who submitted the form.
+ */
+function buildThankYouEmail(name: string): string {
+  return `
+    <div style="font-family: sans-serif; max-width: 600px; margin: auto;">
+      <h2 style="color: #1a1a2e;">Thank You for Reaching Out!</h2>
+      <p>Hi ${name},</p>
+      <p>
+        We've received your message and the UltraCare team will get back to you
+        as soon as possible, usually within 1–2 business days.
+      </p>
+      <p>
+        If your query is urgent, feel free to reply directly to this email.
+      </p>
+      <br />
+      <p style="color: #555;">Warm regards,</p>
+      <p style="color: #555;"><strong>The UltraCare Team</strong></p>
+      <hr style="border: none; border-top: 1px solid #eee; margin-top: 32px;" />
+      <p style="font-size: 12px; color: #999;">
+        This is an automated message. Please do not reply directly unless you
+        have a follow-up question.
+      </p>
+    </div>
+  `;
+}
+
+/**
+ * Send a single email via the Resend REST API.
+ */
+async function sendEmail(
+  apiKey: string,
+  from: string,
+  payload: { to: string; subject: string; html: string },
+): Promise<void> {
+  const res = await fetch(RESEND_API_URL, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to:      payload.to,
+      subject: payload.subject,
+      html:    payload.html,
+    }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Resend API error ${res.status}: ${body}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Service
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const submitContactService = async (
+  adminSupabase: SupabaseClient,
+  resendApiKey: string,
+  emailFrom: string,
+  input: { name: string; email: string; subject?: string | null; message: string },
+): Promise<ServiceResult<{ id: string; name: string; email: string; subject: string | null; created_at: string }>> => {
+  const { name, email, subject, message } = input;
+
+  // ── 1. Persist the request ───────────────────────────────────────────────
+  const { data, error } = await adminSupabase
+    .from("contact_requests")
+    .insert({
+      name,
+      email,
+      subject: subject ?? null,
+      message,
+    })
+    .select("id, name, email, subject, created_at")
+    .single();
+
+  if (error || !data) {
+    console.error("Contact request insert error:", error);
+    return { error: error?.message ?? "Unable to submit contact request", status: 500 };
+  }
+
+  // ── 2. Send emails via Resend REST API ───────────────────────────────────
+  // Fire both in parallel — email failure is non-fatal (request is already saved)
+  const [notificationResult, thankYouResult] = await Promise.allSettled([
+    sendEmail(resendApiKey, emailFrom, {
+      to:      TEAM_INBOX,
+      subject: `New Contact Request: ${subject ?? "No subject"} (from ${name})`,
+      html:    buildTeamNotificationEmail(name, email, subject, message),
+    }),
+    sendEmail(resendApiKey, emailFrom, {
+      to:      email,
+      subject: "We've received your message — UltraCare",
+      html:    buildThankYouEmail(name),
+    }),
+  ]);
+
+  if (notificationResult.status === "rejected") {
+    console.error("Failed to send team notification email:", notificationResult.reason);
+  }
+  if (thankYouResult.status === "rejected") {
+    console.error("Failed to send thank-you email:", thankYouResult.reason);
+  }
+
+  return { data };
+};

@@ -32,7 +32,7 @@ referralRoutes.post(
 );
 
 referralRoutes.delete(
-    "/referral/doctors/:doctorId",
+    "/doctors/:doctorId",
     doctorOnly,
     deleteReferralDoctor,
 );
