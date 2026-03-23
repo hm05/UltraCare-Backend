@@ -27,7 +27,6 @@ export const authMiddleware = createMiddleware<AppBindings>(async (c, next) => {
   });
 
   // Set user ID in Sentry scope for error attribution.
-  // HIPAA: We only set the ID — never the email or name.
   Sentry.setUser({ id: userId });
 
   await next();

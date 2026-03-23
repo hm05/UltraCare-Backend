@@ -27,73 +27,121 @@ import {
 
 const caseRoutes = new Hono<AppBindings>();
 
-// All routes require authentication
-caseRoutes.use("/*", authMiddleware);
+caseRoutes.use(
+  "/*", 
+  authMiddleware
+);
 
-// Create case — now accessible by both doctor and staff (access check in controller)
-caseRoutes.post("/cases", createCaseHandler);
+// List all cases with search + pagination
+caseRoutes.get(
+  "/",
+  listAllCasesHandler
+);
 
-// Edit case — accessible by both doctor and staff
-caseRoutes.put("/cases/:caseId", editCaseHandler);
+// Create case
+caseRoutes.post(
+  "/", 
+  createCaseHandler
+);
 
-// Delete case — doctor only (soft delete)
-caseRoutes.delete("/cases/:caseId", doctorOnly, deleteCaseHandler);
+// Edit case
+caseRoutes.put(
+  "/:caseId", 
+  editCaseHandler
+);
 
-// Log visit — staff operation primarily but anyone authenticated can do it
-caseRoutes.post("/cases/:caseId/visits", logVisitHandler);
+// Delete case (soft delete)
+caseRoutes.delete(
+  "/:caseId", 
+  doctorOnly, 
+  deleteCaseHandler
+);
 
-// Reports — doctor only for creation and modification
-caseRoutes.post("/cases/:caseId/reports", doctorOnly, createReportHandler);
-caseRoutes.delete("/cases/:caseId/reports/:reportId", doctorOnly, deleteReportHandler);
+// Log visit
+caseRoutes.post(
+  "/:caseId/visits",
+  logVisitHandler
+);
 
-// Documents — accessible by both doctor and staff
-caseRoutes.post("/cases/:caseId/documents", createDocumentHandler);
-caseRoutes.delete("/cases/:caseId/documents/:documentId", deleteDocumentHandler);
+// For report creation and modification
+caseRoutes.post(
+  "/:caseId/reports",
+  doctorOnly,
+  createReportHandler
+);
+
+// For report deletion
+caseRoutes.delete(
+  "/:caseId/reports/:reportId",
+  doctorOnly,
+  deleteReportHandler
+);
+
+// Print patient report
+caseRoutes.get(
+  "/:caseId/reports/:reportId/print",
+  printPatientReport,
+);
 
 // Report exports
 caseRoutes.get(
-  "/cases/:caseId/reports/:reportId/export/html",
-  doctorOnly,
+  "/:caseId/reports/:reportId/export/html",
   exportReportHtmlHandler,
 );
+
 caseRoutes.get(
-  "/cases/:caseId/reports/:reportId/export/md",
-  doctorOnly,
+  "/:caseId/reports/:reportId/export/md",
   exportReportMarkdownHandler,
 );
+
+// Used to generate Form F for patient
 caseRoutes.get(
-  "/cases/:caseId/reports/:reportId/print",
-  printPatientReport,
-);
-caseRoutes.get(
-  "/cases/:caseId/form-f",
+  "/:caseId/form-f",
   exportFormFHandler,
 );
+
+// Email's the report to self or other doctor's
 caseRoutes.post(
-  "/cases/:caseId/reports/:reportId/email",
+  "/:caseId/reports/:reportId/email",
   doctorOnly, // Can be doctorOnly or authenticated depending on needs, but keeping matching with other export handlers
   emailReportHandler,
 );
 
 // Report image/description updates — doctor only
 caseRoutes.patch(
-  "/cases/:caseId/reports/:reportId/image",
+  "/:caseId/reports/:reportId/image",
   doctorOnly,
   updateReportImage,
 );
+
+// Adds the report in the case description
 caseRoutes.patch(
-  "/cases/:caseId/reports/:reportId/description",
+  "/:caseId/reports/:reportId/description",
   doctorOnly,
   updateReportDescription,
 );
 
-// Doctor daily cases
-caseRoutes.get("/doctor/daily-cases", doctorDailyCasesHandler);
+// Document creation
+caseRoutes.post(
+  "/:caseId/documents",
+  createDocumentHandler
+);
+caseRoutes.delete(
+  "/:caseId/documents/:documentId", 
+  deleteDocumentHandler
+);
 
-// List all cases with search + pagination
-caseRoutes.get("/cases", listAllCasesHandler);
+// Doctor daily cases
+caseRoutes.get(
+  "/today",
+  doctorDailyCasesHandler
+);
+
 
 // Get single case detail
-caseRoutes.get("/cases/:caseId", getCaseDetailHandler);
+caseRoutes.get(
+  "/:caseId",
+  getCaseDetailHandler
+);
 
 export default caseRoutes;

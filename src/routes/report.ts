@@ -25,60 +25,90 @@ reportRoutes.use("/*", authMiddleware);
 
 /**
  * List all reports for a case
- * GET /api/cases/:caseId/reports
+ * GET /api/reports/:caseId
  */
-reportRoutes.get("/cases/:caseId/reports", listReportsHandler);
+reportRoutes.get(
+  "/:caseId", 
+  listReportsHandler
+);
+
+/**
+ * Create new report
+ * POST /api/reports/:caseId
+ */
+reportRoutes.post(
+  "/:caseId", 
+  doctorOnly, 
+  createReportHandlerNew
+);
 
 /**
  * Get single report with all images
  * GET /api/cases/:caseId/reports/:reportId
  */
-reportRoutes.get("/cases/:caseId/reports/:reportId", getReportHandler);
-
-/**
- * Create new report
- * POST /api/cases/:caseId/reports
- */
-reportRoutes.post("/cases/:caseId/reports", doctorOnly, createReportHandlerNew);
+reportRoutes.get(
+  "/:caseId/:reportId",
+  getReportHandler
+);
 
 /**
  * Update report (edit)
- * PUT /api/cases/:caseId/reports/:reportId
+ * PUT /api/reports/:caseId/:reportId
  */
-reportRoutes.put("/cases/:caseId/reports/:reportId", doctorOnly, updateReportHandler);
+reportRoutes.put(
+  "/:caseId/:reportId", 
+  doctorOnly, 
+  updateReportHandler
+);
 
 /**
  * Update report status (draft → final → signed)
- * PATCH /api/cases/:caseId/reports/:reportId/status
+ * PATCH /api/reports/:caseId/:reportId/status
  */
-reportRoutes.patch("/cases/:caseId/reports/:reportId/status", doctorOnly, updateReportStatusHandler);
-
-// ============================================================================
-// Report Images
-// ============================================================================
+reportRoutes.patch(
+  "/:caseId/:reportId/status",
+  doctorOnly,
+  updateReportStatusHandler
+);
 
 /**
  * Add image to report
- * POST /api/reports/:reportId/images
+ * POST /api/reports/:caseId/:reportId/images
  */
-reportRoutes.post("/reports/:reportId/images", doctorOnly, addReportImageHandler);
+reportRoutes.post(
+  "/:caseId/:reportId/images",
+  doctorOnly,
+  addReportImageHandler
+);
 
 /**
  * Update image (caption, order, key status)
- * PUT /api/reports/:reportId/images/:imageId
+ * PUT /api/reports/:caseId/:reportId/images
  */
-reportRoutes.put("/reports/:reportId/images/:imageId", doctorOnly, updateReportImageHandler);
+reportRoutes.put(
+  "/:caseId/:reportId/images",
+  doctorOnly,
+  updateReportImageHandler
+);
 
 /**
  * Delete image from report
- * DELETE /api/reports/:reportId/images/:imageId
+ * DELETE /api/reports/:caseId/:reportId/images
  */
-reportRoutes.delete("/reports/:reportId/images/:imageId", doctorOnly, deleteReportImageHandler);
+reportRoutes.delete(
+  "/:caseId/:reportId/images",
+  doctorOnly,
+  deleteReportImageHandler
+);
 
 /**
  * Reorder images
- * POST /api/reports/:reportId/images/reorder
+ * POST /api/reports/:caseId/:reportId/images/reorder
  */
-reportRoutes.post("/reports/:reportId/images/reorder", doctorOnly, reorderReportImagesHandler);
+reportRoutes.post(
+  "/:caseId/:reportId/images/reorder",
+  doctorOnly,
+  reorderReportImagesHandler
+);
 
 export default reportRoutes;

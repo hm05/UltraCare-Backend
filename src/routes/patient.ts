@@ -10,14 +10,20 @@ import {
 const patientRoutes = new Hono<AppBindings>();
 
 // All routes require authentication
-patientRoutes.use("/*", authMiddleware);
+patientRoutes.use(
+  "/*",
+  authMiddleware
+);
 
 // Search patients — now accessible by both doctor and staff
-patientRoutes.get("/patients/search", patientSearchHandler);
+patientRoutes.get(
+  "/search",
+  patientSearchHandler
+);
 
 // Patient chronology — doctor only
 patientRoutes.get(
-  "/patients/:patientId/chronology",
+  "/:patientId/chronology",
   doctorOnly,
   patientChronologyHandler,
 );

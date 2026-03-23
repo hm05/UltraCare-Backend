@@ -1,8 +1,3 @@
-/**
- * Financial year utilities for UltraCare
- * Indian financial year: April 1 - March 31
- */
-
 export interface FinancialYearPeriod {
     startDate: string; // YYYY-MM-DD
     endDate: string;   // YYYY-MM-DD
@@ -19,8 +14,6 @@ export function getCurrentFinancialYear(referenceDate?: Date): FinancialYearPeri
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth(); // 0-indexed (0 = January)
 
-    // If current month is January-March (0-2), FY started last calendar year
-    // If current month is April-December (3-11), FY started this calendar year
     const fyStartYear = currentMonth < 3 ? currentYear - 1 : currentYear;
     const fyEndYear = fyStartYear + 1;
 

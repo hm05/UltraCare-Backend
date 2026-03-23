@@ -80,11 +80,6 @@ export async function generateCollectionExcel(data: {
     });
 
     data.cases.forEach((caseItem) => {
-        // The original instruction provided an invalid code snippet here.
-        // Assuming the intent was to correctly map the caseItem properties to the row.
-        // The existing code already does this correctly based on the `data.cases` type definition.
-        // If the `data.cases` structure has changed, the type definition for `data`
-        // in `generateCollectionExcel` function signature should also be updated.
         worksheet.addRow([
             caseItem.caseNumber,
             caseItem.date,

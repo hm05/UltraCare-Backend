@@ -23,4 +23,12 @@ export interface Env {
     // ─── Rate Limiting (Cloudflare KV) ────────────────────────────────────
     // Bind a KV namespace called RATE_LIMIT_KV in wrangler.toml
     RATE_LIMIT_KV: KVNamespace;
+
+    // ─── Email (Resend) ───────────────────────────────────────────────────
+    EMAIL_HOST: string;
+    EMAIL_PORT: string;
+    EMAIL_ADDRESS: string;
+    EMAIL_APP_PASSWORD: string;
+    EMAIL_FROM: string;
+    RESEND_API_KEY: string;
 }

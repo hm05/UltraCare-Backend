@@ -6,37 +6,48 @@ import { doctorOnly } from "../middleware/role";
 import {
   loginHandler,
   registerHandler,
-  organizationSetupHandler,
   staffForgotPasswordHandler,
   adminResetPasswordHandler,
   staffLoginHandler,
-  createStaffHandler,
 } from "../controllers/authController";
 
-const authRoutes = new Hono<AppBindings>();
+const 
+authRoutes = new Hono<AppBindings>();
 
-// Public routes (rate limited)
-authRoutes.post("/login", rateLimitLogin, loginHandler);
-authRoutes.post("/register", rateLimitRegister, registerHandler);
-authRoutes.post("/staff/login", rateLimitLogin, staffLoginHandler);
-authRoutes.post("/staff/forgot-password", staffForgotPasswordHandler);
+// Public routes
+/**
+ * Doctor Login
+ * @access Public
+ * @requires email
+ * @requires password
+ * @returns accessToken, refreshToken
+ */
+authRoutes.post(
+  "/doctor-login", 
+  rateLimitLogin, 
+  loginHandler
+);
+authRoutes.post(
+  "/doctor-register", 
+  rateLimitRegister, 
+  registerHandler
+);
+authRoutes.post(
+  "/staff-login", 
+  rateLimitLogin, 
+  staffLoginHandler
+);
+authRoutes.post(
+  "/staff-forgot-password",
+  rateLimitLogin,
+  staffForgotPasswordHandler
+);
 
 // Protected routes
-authRoutes.post(
-  "/organization/setup",
-  authMiddleware,
-  organizationSetupHandler,
-);
 
+// Staff Password Reset
 authRoutes.post(
-  "/staff/create",
-  authMiddleware,
-  doctorOnly,
-  createStaffHandler,
-);
-
-authRoutes.post(
-  "/admin/reset-password",
+  "/admin-reset-password",
   authMiddleware,
   doctorOnly,
   adminResetPasswordHandler,

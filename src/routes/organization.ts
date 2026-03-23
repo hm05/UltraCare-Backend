@@ -11,60 +11,84 @@ import {
   getReportTemplatesHandler,
   upsertReportTemplateHandler,
   listStaffHandler,
+  createStaffHandler,
   deleteStaffHandler,
+  organizationSetupHandler,
 } from "../controllers/organizationController";
 
 const organizationRoutes = new Hono<AppBindings>();
 
-// All routes require authentication
-organizationRoutes.use("/*", authMiddleware);
+organizationRoutes.use(
+  "/*",
+  authMiddleware
+);
+
+// Organization setup
+
+organizationRoutes.post(
+  "/setup",
+  organizationSetupHandler
+)
 
 // Organization info
-organizationRoutes.get("/organization/info", doctorOnly, getOrganizationInfoHandler);
+organizationRoutes.get(
+  "/info",
+  doctorOnly,
+  getOrganizationInfoHandler
+);
+
 organizationRoutes.put(
-  "/organization/info",
+  "/info",
   doctorOnly,
   updateOrganizationInfoHandler,
 );
 
-// Pricing settings
-organizationRoutes.get(
-  "/organization/settings/pricing",
-  doctorOnly,
-  getPricingHandler,
-);
-organizationRoutes.put(
-  "/organization/settings/pricing",
-  doctorOnly,
-  updatePricingHandler,
-);
-
 // Organization dashboard
 organizationRoutes.get(
-  "/organization/dashboard",
+  "/dashboard",
   doctorOnly,
   getOrganizationDashboardHandler,
 );
 
-// Report templates
+// Pricing settings
 organizationRoutes.get(
-  "/organization/templates",
-  getReportTemplatesHandler,
+  "/settings/pricing",
+  doctorOnly,
+  getPricingHandler,
 );
 organizationRoutes.put(
-  "/organization/templates/:reportType",
+  "/settings/pricing",
+  doctorOnly,
+  updatePricingHandler,
+);
+
+// Report templates
+organizationRoutes.get(
+  "/templates",
+  getReportTemplatesHandler,
+);
+
+organizationRoutes.put(
+  "/templates/:reportType",
   doctorOnly,
   upsertReportTemplateHandler,
 );
 
 // Staff management
 organizationRoutes.get(
-  "/organization/staff",
+  "/staff",
   doctorOnly,
   listStaffHandler,
 );
+
+organizationRoutes.post(
+  "/staff",
+  doctorOnly,
+  createStaffHandler
+)
+
 organizationRoutes.delete(
-  "/organization/staff/:staffId",
+  "/staff/:staffId",
   doctorOnly,
   deleteStaffHandler,
 );

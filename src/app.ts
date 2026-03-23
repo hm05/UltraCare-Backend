@@ -5,6 +5,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { AppBindings } from "./types/app";
 import apiRoutes from "./routes";
 import { requestId, auditLog } from "./middleware/audit";
+import * as Sentry from "@sentry/cloudflare";
 
 const app = new Hono<AppBindings>();
 
@@ -46,22 +47,9 @@ app.use("/api/*", cors({
   maxAge: 86400,
 }));
 
-// ─── Health Check ──────────────────────────────────────────────────────────
-app.get("/api/health", (c) => {
-  return c.json({ status: "ok" });
-});
-
-// ─── Sentry Debug ──────────────────────────────────────────────────────────
-app.get("/api/debug-sentry", () => {
-  throw new Error("Debug Sentry error");
-});
-
 // ─── All API Routes ────────────────────────────────────────────────────────
-app.route("/", apiRoutes);
+app.route("/api", apiRoutes);
 
-// ─── Global Error Handler ──────────────────────────────────────────────────
-// IMPORTANT: Never leak internal error messages or stack traces to clients.
-// Medical data context — errors must be opaque to the end user.
 app.onError((err, c) => {
   console.error("[UltraCare Error]", {
     path: c.req.path,
@@ -69,6 +57,9 @@ app.onError((err, c) => {
     error: err.message,
     stack: err.stack,
   });
+
+  // Send to Sentry for error tracking
+  Sentry.captureException(err);
 
   return c.json(
     { error: "An unexpected error occurred. Please try again." },
