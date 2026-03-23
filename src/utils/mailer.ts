@@ -12,8 +12,8 @@ export const sendMail = async (
     html: string,
     attachments?: Attachment[],
 ) => {
-    const apiKey = env.RESEND_API_KEY || (typeof process !== 'undefined' ? process.env?.RESEND_API_KEY : undefined);
-    const fromAddress = env.EMAIL_FROM || (typeof process !== 'undefined' ? process.env?.EMAIL_FROM : undefined) || 'UltraCare <noreply@ultracare.app>';
+    const apiKey = env.RESEND_API_KEY;
+    const fromAddress = env.EMAIL_FROM || 'UltraCare <noreply@ultracare.app>';
 
     if (!apiKey) {
         throw new Error('RESEND_API_KEY secret is not configured. Run: npx wrangler secret put RESEND_API_KEY');

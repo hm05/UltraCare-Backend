@@ -1,53 +1,9 @@
-import crypto from "crypto";
-import fs from "fs";
-import path from "path";
-
 // ---------------------------------------------------------------------------
-// OCI Object Storage REST utilities
+// OCI Object Storage REST utilities (Cloudflare Workers compatible)
 // ---------------------------------------------------------------------------
 // Uses OCI Signature v1 (RSA-SHA256) to sign HTTP requests.
-// The PEM private key is read once from storage.pem at the project root.
-// ---------------------------------------------------------------------------
-
-const PEM_PATH = path.resolve(process.cwd(), "storage.pem");
-
-let _privateKey: string | null = null;
-
-function getPrivateKey(): string {
-    if (!_privateKey) {
-        // First, check if the private key was provided as an environment variable
-        // (handling cases where newlines might be escaped)
-        let rawKey = process.env.OCI_PRIVATE_KEY;
-        if (rawKey) {
-            rawKey = rawKey.replace(/\\n/g, '\n');
-            const match = rawKey.match(
-                /-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA )?PRIVATE KEY-----/,
-            );
-            if (match) {
-                _privateKey = match[0];
-                return _privateKey;
-            }
-        }
-
-        // Fallback: try reading from storage.pem
-        try {
-            const raw = fs.readFileSync(PEM_PATH, "utf-8");
-            const match = raw.match(
-                /-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA )?PRIVATE KEY-----/,
-            );
-            if (!match) {
-                throw new Error("Invalid PEM format");
-            }
-            _privateKey = match[0];
-        } catch (err: any) {
-            throw new Error(`Failed to load OCI Private Key from env var OCI_PRIVATE_KEY or storage.pem: ${err.message}`);
-        }
-    }
-    return _privateKey;
-}
-
-// ---------------------------------------------------------------------------
-// OCI configuration helpers
+// The PEM private key is read from environment variable.
+// Full Web Crypto API implementation for production use.
 // ---------------------------------------------------------------------------
 
 export interface OciConfig {
@@ -61,12 +17,12 @@ export interface OciConfig {
 
 export function ociConfigFromEnv(env: Record<string, string>): OciConfig {
     return {
-        tenancyId: env.OCI_TENANCY_ID,
-        userId: env.OCI_USER_ID,
-        fingerprint: env.OCI_FINGERPRINT,
-        region: env.OCI_REGION,
-        namespace: env.OCI_NAMESPACE,
-        bucketName: env.OCI_BUCKET_NAME,
+        tenancyId: env.OCI_TENANCY_ID || '',
+        userId: env.OCI_USER_ID || '',
+        fingerprint: env.OCI_FINGERPRINT || '',
+        region: env.OCI_REGION || '',
+        namespace: env.OCI_NAMESPACE || '',
+        bucketName: env.OCI_BUCKET_NAME || '',
     };
 }
 
@@ -76,7 +32,39 @@ function objectStorageHost(region: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// OCI Request Signing (Signature Version 1)
+// Web Crypto API Helper Functions
+// ---------------------------------------------------------------------------
+
+/** Convert PEM private key to ArrayBuffer for Web Crypto API */
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+    // Remove headers and footers
+    const base64 = pem
+        .replace(/-----BEGIN (?:RSA )?PRIVATE KEY-----/, '')
+        .replace(/-----END (?:RSA )?PRIVATE KEY-----/, '')
+        .replace(/\s/g, '');
+    
+    // Convert base64 to binary
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+    }
+    
+    return bytes.buffer;
+}
+
+/** Convert ArrayBuffer to Base64 string */
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+}
+
+// ---------------------------------------------------------------------------
+// OCI Request Signing (Signature Version 1) - Full Implementation
 // ---------------------------------------------------------------------------
 
 function buildSigningString(
@@ -114,14 +102,22 @@ function buildSigningString(
     };
 }
 
-function signRequest(
+/** Generate SHA256 hash using Web Crypto API */
+async function sha256Hash(data: Uint8Array): Promise<string> {
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    return arrayBufferToBase64(hashBuffer);
+}
+
+/** RSA-SHA256 signing using Web Crypto API */
+async function signRequest(
     config: OciConfig,
     method: string,
     requestTarget: string,
     host: string,
     dateStr: string,
     extraHeaders: Record<string, string>,
-): string {
+    env: Record<string, string>,
+): Promise<string> {
     const { signingString, headerNames } = buildSigningString(
         method,
         requestTarget,
@@ -130,196 +126,218 @@ function signRequest(
         extraHeaders,
     );
 
-    const signer = crypto.createSign("RSA-SHA256");
-    signer.update(signingString);
-    const signature = signer.sign(getPrivateKey(), "base64");
+    // Get private key from environment
+    const privateKeyPem = env.OCI_PRIVATE_KEY;
+    if (!privateKeyPem) {
+        throw new Error('OCI_PRIVATE_KEY environment variable is not set');
+    }
 
-    const keyId = `${config.tenancyId}/${config.userId}/${config.fingerprint}`;
-
-    return (
-        `Signature version="1",` +
-        `keyId="${keyId}",` +
-        `algorithm="rsa-sha256",` +
-        `headers="${headerNames}",` +
-        `signature="${signature}"`
-    );
+    try {
+        // Convert PEM to ArrayBuffer
+        const privateKeyDer = pemToArrayBuffer(privateKeyPem);
+        
+        // Import the private key for RSA-PKCS1-v1_5 signing
+        const privateKey = await crypto.subtle.importKey(
+            'pkcs8',
+            privateKeyDer,
+            {
+                name: 'RSA-PKCS1-v1_5',
+                hash: 'SHA-256',
+            },
+            false,
+            ['sign']
+        );
+        
+        // Sign the string
+        const signature = await crypto.subtle.sign(
+            'RSA-PKCS1-v1_5',
+            privateKey,
+            new TextEncoder().encode(signingString)
+        );
+        
+        // Convert signature to base64
+        return arrayBufferToBase64(signature);
+    } catch (error: any) {
+        throw new Error(`Failed to sign OCI request: ${error.message}`);
+    }
 }
-
-// ---------------------------------------------------------------------------
-// Low-level HTTP helper
-// ---------------------------------------------------------------------------
 
 async function ociRequest(
     config: OciConfig,
     method: string,
     pathAndQuery: string,
-    body?: Buffer | null,
+    env: Record<string, string>,
+    body?: Uint8Array | null,
     contentType?: string,
 ): Promise<Response> {
     const host = objectStorageHost(config.region);
     const dateStr = new Date().toUTCString();
 
     const extraHeaders: Record<string, string> = {};
-
     if (body && contentType) {
         extraHeaders["content-type"] = contentType;
         extraHeaders["content-length"] = String(body.length);
-        const sha256 = crypto.createHash("sha256").update(body).digest("base64");
+        // Generate proper SHA256 hash
+        const sha256 = await sha256Hash(body);
         extraHeaders["x-content-sha256"] = sha256;
     }
 
-    const authorization = signRequest(
-        config,
-        method,
-        pathAndQuery,
-        host,
-        dateStr,
-        extraHeaders,
-    );
+    const signature = await signRequest(config, method, pathAndQuery, host, dateStr, extraHeaders, env);
+
+    // Construct the keyId: tenancyId/userId/fingerprint
+    const keyId = `${config.tenancyId}/${config.userId}/${config.fingerprint}`;
 
     const headers: Record<string, string> = {
-        date: dateStr,
         host,
-        authorization,
+        date: dateStr,
+        authorization: `Signature version="1",keyId="${keyId}",algorithm="RSA-SHA256",headers="${buildSigningString(method, pathAndQuery, host, dateStr, extraHeaders).headerNames}",signature="${signature}"`,
         ...extraHeaders,
     };
 
     const url = `https://${host}${pathAndQuery}`;
 
-    const resp = await fetch(url, {
+    return fetch(url, {
         method,
         headers,
-        body: body ?? undefined,
+        body,
     });
-
-    return resp;
 }
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-/**
- * Upload a file to OCI Object Storage.
- * Returns the public URL of the uploaded object.
- */
 export async function uploadToOCI(
     config: OciConfig,
     objectName: string,
-    buffer: Buffer,
+    buffer: Uint8Array,
     contentType: string,
+    env: Record<string, string>,
 ): Promise<string> {
     const pathAndQuery = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/o/${encodeURIComponent(objectName)}`;
 
-    const resp = await ociRequest(config, "PUT", pathAndQuery, buffer, contentType);
+    const resp = await ociRequest(config, "PUT", pathAndQuery, env, buffer, contentType);
 
     if (!resp.ok) {
         const text = await resp.text();
-        throw new Error(`OCI upload failed (${resp.status}): ${text}`);
+        throw new Error(`OCI upload failed: ${resp.status} ${text}`);
     }
 
-    // Build the canonical public URL
-    const host = objectStorageHost(config.region);
-    return `https://${host}/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/o/${encodeURIComponent(objectName)}`;
+    // Return the object URL
+    return `https://objectstorage.${config.region}.oraclecloud.com/n/${config.namespace}/b/${config.bucketName}/o/${encodeURIComponent(objectName)}`;
 }
 
-/**
- * Delete an object from OCI Object Storage.
- */
 export async function deleteFromOCI(
     config: OciConfig,
     objectName: string,
+    env: Record<string, string>,
 ): Promise<void> {
     const pathAndQuery = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/o/${encodeURIComponent(objectName)}`;
 
-    const resp = await ociRequest(config, "DELETE", pathAndQuery);
+    const resp = await ociRequest(config, "DELETE", pathAndQuery, env);
 
-    if (!resp.ok && resp.status !== 404) {
+    if (!resp.ok) {
         const text = await resp.text();
-        throw new Error(`OCI delete failed (${resp.status}): ${text}`);
+        throw new Error(`OCI delete failed: ${resp.status} ${text}`);
     }
 }
 
-/**
- * Generate a Pre-Authenticated Request (PAR) URL for time-limited access.
- * This creates a PAR on the OCI side and returns the full access URL.
- */
 export async function generatePresignedUrl(
     config: OciConfig,
     objectName: string,
-    expiresInSeconds: number = 3600,
+    expiresInMinutes: number = 60,
+    env: Record<string, string>,
 ): Promise<string> {
-    const expiryDate = new Date(Date.now() + expiresInSeconds * 1000);
-    const expiryStr = expiryDate.toISOString();
-
+    // Create a Pre-Authenticated Request (PAR)
     const parPath = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/p/`;
-
-    const parBody = JSON.stringify({
-        name: `par-${objectName}-${Date.now()}`,
-        objectName,
+    
+    const parBody = {
+        name: objectName,
         accessType: "ObjectRead",
-        timeExpires: expiryStr,
-    });
+        timeExpires: new Date(Date.now() + expiresInMinutes * 60 * 1000).toISOString(),
+    };
 
-    const bodyBuffer = Buffer.from(parBody, "utf-8");
+    const bodyBuffer = new TextEncoder().encode(JSON.stringify(parBody));
 
     const resp = await ociRequest(
         config,
         "POST",
         parPath,
+        env,
         bodyBuffer,
         "application/json",
     );
 
     if (!resp.ok) {
         const text = await resp.text();
-        throw new Error(`OCI PAR creation failed (${resp.status}): ${text}`);
+        throw new Error(`OCI PAR creation failed: ${resp.status} ${text}`);
     }
 
-    const data = (await resp.json()) as { accessUri: string; fullPath?: string };
-
-    const host = objectStorageHost(config.region);
-    return `https://${host}${data.accessUri}`;
+    const data: any = await resp.json();
+    return data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath}`;
 }
 
-/**
- * List objects in OCI Object Storage under a given prefix.
- */
 export async function listOCIObjects(
     config: OciConfig,
+    env: Record<string, string>,
     prefix?: string,
-    limit: number = 100,
-): Promise<
-    Array<{
-        name: string;
-        size: number;
-        timeCreated: string;
-        timeModified: string;
-        md5: string;
-    }>
-> {
-    let pathAndQuery = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/o?limit=${limit}&fields=size,timeCreated,timeModified,md5`;
+): Promise<{ name: string; size: number }[]> {
+    const pathAndQuery = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/o${prefix ? `?prefix=${encodeURIComponent(prefix)}` : ''}`;
 
-    if (prefix) {
-        pathAndQuery += `&prefix=${encodeURIComponent(prefix)}`;
-    }
-
-    const resp = await ociRequest(config, "GET", pathAndQuery);
+    const resp = await ociRequest(config, "GET", pathAndQuery, env);
 
     if (!resp.ok) {
         const text = await resp.text();
-        throw new Error(`OCI list failed (${resp.status}): ${text}`);
+        throw new Error(`OCI list failed: ${resp.status} ${text}`);
     }
 
-    const data = (await resp.json()) as {
-        objects: Array<{
-            name: string;
-            size: number;
-            timeCreated: string;
-            timeModified: string;
-            md5: string;
-        }>;
+    const data: any = await resp.json();
+    
+    // Parse OCI response format
+    if (data.objects && Array.isArray(data.objects)) {
+        return data.objects.map((obj: any) => ({
+            name: obj.name,
+            size: obj.size || 0,
+        }));
+    }
+    
+    return [];
+}
+
+export async function generatePresignedUrlForUpload(
+    config: OciConfig,
+    objectName: string,
+    contentType: string,
+    expiresInMinutes: number = 60,
+    env: Record<string, string>,
+): Promise<{ url: string; fields: Record<string, string> }> {
+    // Create a Pre-Authenticated Request for upload
+    const parPath = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/p/`;
+    
+    const parBody = {
+        name: objectName,
+        accessType: "ObjectWrite",
+        timeExpires: new Date(Date.now() + expiresInMinutes * 60 * 1000).toISOString(),
     };
 
-    return data.objects ?? [];
+    const bodyBuffer = new TextEncoder().encode(JSON.stringify(parBody));
+
+    const resp = await ociRequest(
+        config,
+        "POST",
+        parPath,
+        env,
+        bodyBuffer,
+        "application/json",
+    );
+
+    if (!resp.ok) {
+        const text = await resp.text();
+        throw new Error(`OCI PAR creation failed: ${resp.status} ${text}`);
+    }
+
+    const data: any = await resp.json();
+    
+    return {
+        url: data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath}`,
+        fields: {
+            'Content-Type': contentType,
+        },
+    };
 }

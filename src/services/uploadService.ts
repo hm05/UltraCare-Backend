@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Buffer } from "node:buffer";
 import {
   uploadToOCI,
   deleteFromOCI,
@@ -69,12 +68,12 @@ export const uploadReportFileService = async (
   const objectName    = `${profile.organization_id}/${timestamp}-${sanitizedName}`;
 
   const arrayBuffer = await file.arrayBuffer();
-  const buffer      = Buffer.from(arrayBuffer);
+  const buffer      = new Uint8Array(arrayBuffer);
 
   console.log(`Uploading file to OCI: ${objectName} (${(file.size / 1024 / 1024).toFixed(2)}MB)`);
 
   const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-  const publicUrl = await uploadToOCI(ociConfig, objectName, buffer, file.type);
+  const publicUrl = await uploadToOCI(ociConfig, objectName, buffer, file.type, env as unknown as Record<string, string>);
 
   // Optionally link to a report if reportId is provided
   let linked = false;
@@ -134,7 +133,7 @@ export const getSignedUrlService = async (
   }
 
   const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-  const url       = await generatePresignedUrl(ociConfig, objectName, 3600);
+  const url       = await generatePresignedUrl(ociConfig, objectName, 3600, env as unknown as Record<string, string>);
 
   return {
     data: {
@@ -162,7 +161,7 @@ export const deleteReportFileService = async (
   }
 
   const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-  await deleteFromOCI(ociConfig, objectName);
+  await deleteFromOCI(ociConfig, objectName, env as unknown as Record<string, string>);
 
   return {
     data: {
@@ -189,13 +188,13 @@ export const listFilesService = async (
   }
 
   const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-  const objects   = await listOCIObjects(ociConfig, profile.organization_id, 100);
+  const objects   = await listOCIObjects(ociConfig, env as unknown as Record<string, string>, profile.organization_id);
 
-  const totalSize = objects.reduce((sum, obj) => sum + (obj.size || 0), 0);
+  const totalSize = objects.reduce((sum: number, obj: any) => sum + (obj.size || 0), 0);
 
   return {
     data: {
-      files: objects.map((obj) => ({
+      files: objects.map((obj: any) => ({
         name:          obj.name,
         size:          obj.size || 0,
         sizeFormatted: `${((obj.size || 0) / 1024 / 1024).toFixed(2)}MB`,
@@ -233,7 +232,7 @@ export const getSignedUrlHandlerService = async (
   const config = ociConfigFromEnv(env as any);
   config.bucketName = bucketName;
 
-  const signedUrl = await generatePresignedUrl(config, objectName, 3600);
+  const signedUrl = await generatePresignedUrl(config, objectName, 3600, env as unknown as Record<string, string>);
 
   return { data: { signedUrl } };
 };

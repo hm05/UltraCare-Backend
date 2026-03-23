@@ -59,13 +59,13 @@ export const uploadProfilePictureService = async (
   file: File,
 ): Promise<ServiceResult<any>> => {
   const arrayBuffer = await file.arrayBuffer();
-  const buffer      = Buffer.from(arrayBuffer);
+  const buffer      = new Uint8Array(arrayBuffer);
   const ext         = file.name.split(".").pop() || "png";
   const objectName  = `profile-pictures/${userId}.${ext}`;
   const contentType = file.type || "image/png";
 
   const config = ociConfigFromEnv(env as unknown as Record<string, string>);
-  const url    = await uploadToOCI(config, objectName, buffer, contentType);
+  const url    = await uploadToOCI(config, objectName, buffer, contentType, env as unknown as Record<string, string>);
 
   await adminSupabase
     .from("profiles")
