@@ -1,3 +1,5 @@
+import { captureServiceError } from "./sentry";
+
 interface Attachment {
     filename: string;
     path?: string;
@@ -11,13 +13,18 @@ export const sendMail = async (
     subject: string,
     html: string,
     attachments?: Attachment[],
+    allowedOrigin?: { region: string; namespace: string },
 ) => {
     const apiKey = env.RESEND_API_KEY;
-    const fromAddress = env.EMAIL_FROM || 'UltraCare <noreply@ultracare.app>';
+    const fromAddress = env.EMAIL_FROM || 'UltraCare <ultracare@nexeo-security.tech>';
 
     if (!apiKey) {
         throw new Error('RESEND_API_KEY secret is not configured. Run: npx wrangler secret put RESEND_API_KEY');
     }
+
+    const OCI_BASE = allowedOrigin
+        ? `https://objectstorage.${allowedOrigin.region}.oraclecloud.com/`
+        : null;
 
     const resendAttachments: { filename: string; content: string }[] = [];
 
@@ -25,6 +32,10 @@ export const sendMail = async (
         for (const att of attachments) {
             try {
                 if (att.path) {
+                    if (OCI_BASE && !att.path.startsWith(OCI_BASE)) {
+                        console.warn(`[mailer] Blocked unsafe attachment URL: ${att.path}`);
+                        continue;
+                    }
                     const fileRes = await fetch(att.path);
                     if (fileRes.ok) {
                         const buffer = await fileRes.arrayBuffer();
@@ -38,6 +49,7 @@ export const sendMail = async (
                     resendAttachments.push({ filename: att.filename, content: b64 });
                 }
             } catch (e) {
+                captureServiceError(e, "sendMail", { step: "attachmentFetch", filename: att.filename });
                 console.warn(`[mailer] Could not attach ${att.filename}:`, e);
             }
         }
@@ -65,7 +77,9 @@ export const sendMail = async (
 
     if (!res.ok) {
         const err = await res.text();
-        throw new Error(`Resend API error ${res.status}: ${err}`);
+        const error = new Error(`Resend API error ${res.status}: ${err}`);
+        captureServiceError(error, "sendMail", { step: "resendApi" });
+        throw error;
     }
 
     return res.json();

@@ -4,11 +4,12 @@ import { authMiddleware } from "../middleware/auth";
 import { rateLimitLogin, rateLimitRegister } from "../middleware/rateLimit";
 import { doctorOnly } from "../middleware/role";
 import {
-  loginHandler,
-  registerHandler,
-  staffForgotPasswordHandler,
-  adminResetPasswordHandler,
-  staffLoginHandler,
+  login,
+  register,
+  staffForgotPassword,
+  adminResetPassword,
+  staffLogin,
+  logout,
 } from "../controllers/authController";
 
 const 
@@ -25,22 +26,22 @@ authRoutes = new Hono<AppBindings>();
 authRoutes.post(
   "/doctor-login", 
   rateLimitLogin, 
-  loginHandler
+  login
 );
 authRoutes.post(
   "/doctor-register", 
   rateLimitRegister, 
-  registerHandler
+  register
 );
 authRoutes.post(
   "/staff-login", 
   rateLimitLogin, 
-  staffLoginHandler
+  staffLogin
 );
 authRoutes.post(
   "/staff-forgot-password",
   rateLimitLogin,
-  staffForgotPasswordHandler
+  staffForgotPassword
 );
 
 // Protected routes
@@ -50,7 +51,14 @@ authRoutes.post(
   "/admin-reset-password",
   authMiddleware,
   doctorOnly,
-  adminResetPasswordHandler,
+  adminResetPassword,
+);
+
+// Logout (authenticated users)
+authRoutes.post(
+  "/logout",
+  authMiddleware,
+  logout,
 );
 
 export default authRoutes;

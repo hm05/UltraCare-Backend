@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendMail } from "../utils/mailer";
+import { captureServiceError } from "../utils/sentry";
+import { generateHtml } from "../utils/pdfExport";
+import { generateFormFFromCase } from "../utils/formFGenerator";
 
 export interface ServiceResult<T> {
   data?: T;
@@ -237,15 +240,14 @@ export const loadReportContextService = async (
   }
 
   if (error || !data || !data.case) {
-    console.error("loadReportContext error:", {
-      error: error?.message,
-      errorDetails: error,
-      caseId,
-      reportId,
-      userId,
-      dataExists: !!data,
-      caseExists: !!data?.case
-    });
+    if (process.env.NODE_ENV !== "production") {
+      console.debug("loadReportContext error:", {
+        error: error?.message,
+        errorDetails: error,
+        dataExists: !!data,
+        caseExists: !!data?.case
+      });
+    }
     return { error: error?.message ?? "Report not found", status: 404 };
   }
 
@@ -326,7 +328,7 @@ export const exportReportHtmlService = async (
     const filename = `report-${context.patient.name}-${context.report.id}.html`;
     return { data: { html, filename } };
   } catch (templateError: any) {
-    console.error("Template generation error:", {
+    captureServiceError(templateError, "exportReportHtmlService");
       error: templateError.message,
       stack: templateError.stack,
       caseId,
@@ -384,7 +386,10 @@ export const emailReportService = async (
     });
   }
 
-  await sendMail(env, toEmail, subject, html, attachments);
+  await sendMail(env, toEmail, subject, html, attachments, {
+    region:    env.OCI_REGION,
+    namespace: env.OCI_NAMESPACE,
+  });
 
   return { data: { message: "Email sent successfully with attachments" } };
 };
@@ -447,7 +452,6 @@ export const printPatientReportService = async (
   }
 
   if (error || !data || !data.case) {
-    console.error("printPatientReport error:", error);
     return { error: error?.message ?? "Report not found", status: 404 };
   }
 
@@ -492,8 +496,6 @@ export const printPatientReportService = async (
         .eq("id", profile.organization_id)
         .maybeSingle()
     : { data: null };
-
-  const { generateHtml } = await import("../utils/pdfExport");
 
   const html = generateHtml("patient-report-print.hbs", {
     generatedAt:      formatDateTime(new Date().toISOString()),
@@ -560,7 +562,6 @@ export const updateReportImageService = async (
     .single();
 
   if (error) {
-    console.error("updateReportImage error:", error);
     return { error: error.message ?? "Unable to update report image", status: 500 };
   }
 
@@ -604,7 +605,6 @@ export const updateReportDescriptionService = async (
     .single();
 
   if (error) {
-    console.error("updateReportDescription error:", error);
     return { error: error.message ?? "Unable to update report description", status: 500 };
   }
 
@@ -616,7 +616,9 @@ export const exportFormFService = async (
   userId: string,
   caseId: string,
 ): Promise<ServiceResult<{ html: string }>> => {
-  console.log("Form F handler called with caseId:", caseId);
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[Form F]", "Handler called");
+  }
 
   const { data: orgProfile } = await supabase
     .from("profiles")
@@ -625,11 +627,15 @@ export const exportFormFService = async (
     .single();
 
   if (!orgProfile?.organization_id) {
-    console.log("Form F error: Organization not found for user", userId);
+    if (process.env.NODE_ENV !== "production") {
+      console.debug("[Form F]", "Organization not found");
+    }
     return { error: "Organization not found", status: 403 };
   }
 
-  console.log("Form F: Organization ID", orgProfile.organization_id);
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[Form F]", "Organization found, fetching case");
+  }
 
   const { data: caseData, error: caseError } = await supabase
     .from("cases")
@@ -647,11 +653,15 @@ export const exportFormFService = async (
     .single();
 
   if (caseError || !caseData) {
-    console.log("Form F error: Case not found", caseError);
+    if (process.env.NODE_ENV !== "production") {
+      console.debug("[Form F]", "Case not found");
+    }
     return { error: "Case not found", status: 404 };
   }
 
-  console.log("Form F: Case found", caseData.case_number, "Patient ID:", caseData.patient_id);
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[Form F]", "Case found, fetching patient");
+  }
 
   const { data: patientData, error: patientError } = await supabase
     .from("patients")
@@ -676,11 +686,15 @@ export const exportFormFService = async (
     .single();
 
   if (patientError || !patientData) {
-    console.log("Form F error: Patient not found", patientError);
+    if (process.env.NODE_ENV !== "production") {
+      console.debug("[Form F]", "Patient not found");
+    }
     return { error: "Patient not found", status: 404 };
   }
 
-  console.log("Form F: Patient found", patientData.name);
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[Form F]", "Patient found, fetching organization");
+  }
 
   const { data: org } = await supabase
     .from("organizations")
@@ -694,7 +708,9 @@ export const exportFormFService = async (
     .eq("id", userId)
     .single();
 
-  console.log("Form F: Generating HTML");
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[Form F]", "Generating HTML");
+  }
 
   const defaultFormImageUrl = "https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bmuzdalqtcix/b/UltraCare-assets/o/formg2020.jpg";
   const formImageUrl = (org as any)?.form_f_image_url || defaultFormImageUrl;
@@ -712,8 +728,6 @@ export const exportFormFService = async (
     if (docProfile) doctorProfile = docProfile;
   }
 
-  const { generateFormFFromCase } = await import("../utils/formFGenerator");
-
   const html = await generateFormFFromCase(
     caseData,
     patientData,
@@ -723,7 +737,9 @@ export const exportFormFService = async (
     formFConfig,
   );
 
-  console.log("Form F: HTML generated, length:", html.length);
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[Form F]", "HTML generated, length:", html.length);
+  }
 
   // Mark Form F as generated
   await supabase
@@ -735,7 +751,9 @@ export const exportFormFService = async (
     })
     .eq("id", caseId);
 
-  console.log("Form F: Success, returning HTML");
+  if (process.env.NODE_ENV !== "production") {
+    console.debug("[Form F]", "Success, returning HTML");
+  }
 
   return { data: { html } };
 };

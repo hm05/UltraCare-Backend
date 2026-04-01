@@ -5,6 +5,7 @@
 // The PEM private key is read from environment variable.
 // Full Web Crypto API implementation for production use.
 // ---------------------------------------------------------------------------
+import { captureServiceError } from "./sentry";
 
 export interface OciConfig {
     tenancyId: string;
@@ -158,6 +159,7 @@ async function signRequest(
         // Convert signature to base64
         return arrayBufferToBase64(signature);
     } catch (error: any) {
+        captureServiceError(error, "signRequest", { step: "rsaSigning" });
         throw new Error(`Failed to sign OCI request: ${error.message}`);
     }
 }

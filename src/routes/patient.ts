@@ -3,8 +3,8 @@ import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
 import { doctorOnly } from "../middleware/role";
 import {
-  patientSearchHandler,
-  patientChronologyHandler,
+  patientSearch,
+  patientChronology,
 } from "../controllers/patientController";
 
 const patientRoutes = new Hono<AppBindings>();
@@ -18,14 +18,14 @@ patientRoutes.use(
 // Search patients — now accessible by both doctor and staff
 patientRoutes.get(
   "/search",
-  patientSearchHandler
+  patientSearch
 );
 
 // Patient chronology — doctor only
 patientRoutes.get(
   "/:patientId/chronology",
   doctorOnly,
-  patientChronologyHandler,
+  patientChronology,
 );
 
 export default patientRoutes;

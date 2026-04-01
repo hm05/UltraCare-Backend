@@ -97,7 +97,7 @@ export const createReportSchema = z.object({
   (data) => !!data.content || !!data.imageUrl,
   {
     path: ["content"],
-    message: "Either text content or an upoaded image URL is required"
+    message: "Either text content or an uploaded image URL is required"
   }
 );
 

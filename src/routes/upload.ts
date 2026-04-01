@@ -1,11 +1,12 @@
 import { Hono } from 'hono';
 import { authMiddleware } from '../middleware/auth';
+import { applyUploadBodyLimit } from '../middleware/bodyLimitConfig';
 import {
     uploadReportFile,
     getSignedUrl,
     deleteReportFile,
     listFiles,
-    getSignedUrlHandler
+    getSignedUrlFromUrl
 } from '../controllers/uploadController';
 
 const uploadRoutes = new Hono();
@@ -13,6 +14,7 @@ const uploadRoutes = new Hono();
 uploadRoutes.use(
     "/*",
     authMiddleware,
+    applyUploadBodyLimit,
 )
 
 // List files for organization (both doctor and staff)
@@ -30,7 +32,7 @@ uploadRoutes.post(
 // Get signed URL for any file URL (both doctor and staff)
 uploadRoutes.get(
     "/signed-url",
-    getSignedUrlHandler
+    getSignedUrlFromUrl
 );
 
 // Get signed URL for file (both doctor and staff)

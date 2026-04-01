@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCurrentFinancialYear } from "../utils/financialYear";
 import { generateHtml } from "../utils/pdfExport";
 import { generateCollectionExcel } from "../utils/excelExport";
+import { captureServiceError } from "../utils/sentry";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -51,8 +52,10 @@ async function fetchCollectionData(
     `)
     .eq("organization_id", organizationId)
     .eq("is_deleted", false)
-    .gte("created_at", `${startDate}T00:00:00.000Z`)
-    .lte("created_at", `${endDate}T23:59:59.999Z`)
+    // Use IST (+05:30) for date range filtering to match dashboard queries
+    // Ensures consistency between collection exports and dashboard totals
+    .gte("created_at", `${startDate}T00:00:00.000+05:30`)
+    .lte("created_at", `${endDate}T23:59:59.999+05:30`)
     .order("created_at", { ascending: false });
 
   if (error) throw error;
@@ -176,49 +179,54 @@ export const getCollectionInformationService = async (
   startDateParam?: string,
   endDateParam?: string,
 ): Promise<ServiceResult<any>> => {
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", userId)
-    .single();
+  try {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", userId)
+      .single();
 
-  if (profileError || !profile?.organization_id) {
-    return { error: "Unable to resolve organization", status: 500 };
-  }
+    if (profileError || !profile?.organization_id) {
+      return { error: "Unable to resolve organization", status: 500 };
+    }
 
-  const fy = getCurrentFinancialYear();
-  const startDate = startDateParam || fy.startDate;
-  const endDate = endDateParam || fy.endDate;
+    const fy = getCurrentFinancialYear();
+    const startDate = startDateParam || fy.startDate;
+    const endDate = endDateParam || fy.endDate;
 
-  const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
-  const summary = processCollectionData(cases);
+    const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
+    const summary = processCollectionData(cases);
 
-  const casesData = cases.map((caseItem: any) => ({
-    id: caseItem.id,
-    case_number: caseItem.case_number || "—",
-    patient_name: caseItem.patient?.name || "Unknown",
-    service_type: caseItem.service_type,
-    payment_mode: caseItem.payment_mode,
-    amount: caseItem.amount || 0,
-    created_at: caseItem.created_at,
-  }));
+    const casesData = cases.map((caseItem: any) => ({
+      id: caseItem.id,
+      case_number: caseItem.case_number || "—",
+      patient_name: caseItem.patient?.name || "Unknown",
+      service_type: caseItem.service_type,
+      payment_mode: caseItem.payment_mode,
+      amount: caseItem.amount || 0,
+      created_at: caseItem.created_at,
+    }));
 
-  return {
-    data: {
-      dateRange: {
-        startDate,
-        endDate,
-        label: !startDateParam && !endDateParam ? fy.label : undefined,
+    return {
+      data: {
+        dateRange: {
+          startDate,
+          endDate,
+          label: !startDateParam && !endDateParam ? fy.label : undefined,
+        },
+        totalCollection: summary.totalCollection,
+        totalAmount: summary.totalCollection,
+        cashTotal: summary.cashTotal,
+        onlineTotal: summary.onlineTotal,
+        totalCases: cases.length,
+        serviceBreakdown: summary.serviceBreakdown,
+        cases: casesData,
       },
-      totalCollection: summary.totalCollection,
-      totalAmount: summary.totalCollection,
-      cashTotal: summary.cashTotal,
-      onlineTotal: summary.onlineTotal,
-      totalCases: cases.length,
-      serviceBreakdown: summary.serviceBreakdown,
-      cases: casesData,
-    },
-  };
+    };
+  } catch (err) {
+    captureServiceError(err, "getCollectionInformationService");
+    return { error: "An unexpected error occurred while fetching collection data", status: 500 };
+  }
 };
 
 export const exportCollectionPDFService = async (
@@ -227,39 +235,44 @@ export const exportCollectionPDFService = async (
   startDateParam?: string,
   endDateParam?: string,
 ): Promise<ServiceResult<ExportPayload>> => {
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", userId)
-    .single();
+  try {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", userId)
+      .single();
 
-  if (!profile?.organization_id) {
-    return { error: "Unable to resolve organization", status: 500 };
+    if (!profile?.organization_id) {
+      return { error: "Unable to resolve organization", status: 500 };
+    }
+
+    const fy = getCurrentFinancialYear();
+    const startDate = startDateParam || fy.startDate;
+    const endDate = endDateParam || fy.endDate;
+
+    const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
+    const summary = processCollectionData(cases);
+    const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
+
+    const html = generateHtml("collection-report.hbs", {
+      dateRange: { startDate, endDate },
+      totalCollection: summary.totalCollection,
+      serviceBreakdown: serviceArr,
+      paymentBreakdown: paymentArr,
+      cases: casesData,
+    });
+
+    return {
+      data: {
+        content: html,
+        contentType: "text/html; charset=utf-8",
+        filename: "collection-report.html",
+      },
+    };
+  } catch (err) {
+    captureServiceError(err, "exportCollectionPDFService");
+    return { error: "An unexpected error occurred while exporting collection PDF", status: 500 };
   }
-
-  const fy = getCurrentFinancialYear();
-  const startDate = startDateParam || fy.startDate;
-  const endDate = endDateParam || fy.endDate;
-
-  const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
-  const summary = processCollectionData(cases);
-  const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
-
-  const html = generateHtml("collection-report.hbs", {
-    dateRange: { startDate, endDate },
-    totalCollection: summary.totalCollection,
-    serviceBreakdown: serviceArr,
-    paymentBreakdown: paymentArr,
-    cases: casesData,
-  });
-
-  return {
-    data: {
-      content: html,
-      contentType: "text/html; charset=utf-8",
-      filename: "collection-report.html",
-    },
-  };
 };
 
 export const exportCollectionExcelService = async (
@@ -268,39 +281,44 @@ export const exportCollectionExcelService = async (
   startDateParam?: string,
   endDateParam?: string,
 ): Promise<ServiceResult<ExportPayload>> => {
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", userId)
-    .single();
+  try {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", userId)
+      .single();
 
-  if (!profile?.organization_id) {
-    return { error: "Unable to resolve organization", status: 500 };
+    if (!profile?.organization_id) {
+      return { error: "Unable to resolve organization", status: 500 };
+    }
+
+    const fy = getCurrentFinancialYear();
+    const startDate = startDateParam || fy.startDate;
+    const endDate = endDateParam || fy.endDate;
+
+    const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
+    const summary = processCollectionData(cases);
+    const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
+
+    const buffer = await generateCollectionExcel({
+      dateRange: { startDate, endDate },
+      totalCollection: summary.totalCollection,
+      serviceBreakdown: serviceArr,
+      paymentBreakdown: paymentArr,
+      cases: casesData,
+    });
+
+    return {
+      data: {
+        content: buffer,
+        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filename: "collection-report.xlsx",
+      },
+    };
+  } catch (err) {
+    captureServiceError(err, "exportCollectionExcelService");
+    return { error: "An unexpected error occurred while exporting collection Excel", status: 500 };
   }
-
-  const fy = getCurrentFinancialYear();
-  const startDate = startDateParam || fy.startDate;
-  const endDate = endDateParam || fy.endDate;
-
-  const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
-  const summary = processCollectionData(cases);
-  const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
-
-  const buffer = await generateCollectionExcel({
-    dateRange: { startDate, endDate },
-    totalCollection: summary.totalCollection,
-    serviceBreakdown: serviceArr,
-    paymentBreakdown: paymentArr,
-    cases: casesData,
-  });
-
-  return {
-    data: {
-      content: buffer,
-      contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      filename: "collection-report.xlsx",
-    },
-  };
 };
 
 export const exportCollectionMarkdownService = async (
@@ -309,33 +327,38 @@ export const exportCollectionMarkdownService = async (
   startDateParam?: string,
   endDateParam?: string,
 ): Promise<ServiceResult<ExportPayload>> => {
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", userId)
-    .single();
+  try {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", userId)
+      .single();
 
-  if (!profile?.organization_id) {
-    return { error: "Unable to resolve organization", status: 500 };
+    if (!profile?.organization_id) {
+      return { error: "Unable to resolve organization", status: 500 };
+    }
+
+    const fy = getCurrentFinancialYear();
+    const startDate = startDateParam || fy.startDate;
+    const endDate = endDateParam || fy.endDate;
+
+    const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
+    const summary = processCollectionData(cases);
+    const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
+
+    const md = buildMarkdown(startDate, endDate, summary, cases.length, serviceArr, paymentArr, casesData);
+
+    return {
+      data: {
+        content: md,
+        contentType: "text/markdown; charset=utf-8",
+        filename: "collection-report.md",
+      },
+    };
+  } catch (err) {
+    captureServiceError(err, "exportCollectionMarkdownService");
+    return { error: "An unexpected error occurred while exporting collection Markdown", status: 500 };
   }
-
-  const fy = getCurrentFinancialYear();
-  const startDate = startDateParam || fy.startDate;
-  const endDate = endDateParam || fy.endDate;
-
-  const cases = await fetchCollectionData(supabase, profile.organization_id, startDate, endDate);
-  const summary = processCollectionData(cases);
-  const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
-
-  const md = buildMarkdown(startDate, endDate, summary, cases.length, serviceArr, paymentArr, casesData);
-
-  return {
-    data: {
-      content: md,
-      contentType: "text/markdown; charset=utf-8",
-      filename: "collection-report.md",
-    },
-  };
 };
 
 export const exportModifiedCollectionService = async (
@@ -349,110 +372,110 @@ export const exportModifiedCollectionService = async (
     targetAmount?: number;
   },
 ): Promise<ServiceResult<ExportPayload>> => {
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", userId)
-    .single();
+  try {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("organization_id")
+      .eq("id", userId)
+      .single();
 
-  if (!profile?.organization_id) {
-    return { error: "Unable to resolve organization", status: 500 };
-  }
-
-  const fy = getCurrentFinancialYear();
-  const finalStartDate = body.startDate || fy.startDate;
-  const finalEndDate = body.endDate || fy.endDate;
-
-  const cases = await fetchCollectionData(supabase, profile.organization_id, finalStartDate, finalEndDate);
-
-  // Calculate actual totals
-  let actualTotal = 0;
-  let actualCashTotal = 0;
-  cases.forEach((c: any) => {
-    const amt = Number(c.amount || 0);
-    actualTotal += amt;
-    if (c.payment_mode === "Cash") actualCashTotal += amt;
-  });
-
-  // Determine the cash reduction
-  let cashReduction = 0;
-  if (body.targetAmount !== undefined && body.targetAmount !== null) {
-    // User specified a target total — reduce cash to meet it
-    cashReduction = actualTotal - Number(body.targetAmount);
-    if (cashReduction < 0) cashReduction = 0;
-    if (cashReduction > actualCashTotal) cashReduction = actualCashTotal;
-  } else {
-    // Use percentage to reduce cash
-    cashReduction = actualCashTotal * (body.percentage / 100);
-  }
-
-  const cashRatio = actualCashTotal > 0 ? (actualCashTotal - cashReduction) / actualCashTotal : 1;
-
-  // Apply cash reduction proportionally across cash cases
-  const modifiedCases = cases.map((caseItem: any) => {
-    let amount = Number(caseItem.amount || 0);
-    if (caseItem.payment_mode === "Cash") {
-      amount = Math.round(amount * cashRatio);
+    if (!profile?.organization_id) {
+      return { error: "Unable to resolve organization", status: 500 };
     }
-    return { ...caseItem, amount };
-  });
 
-  const summary = processCollectionData(modifiedCases);
-  const { serviceArr, paymentArr, casesData } = buildExportData(modifiedCases, summary);
-  const adjustmentNote = `Note: Cash transactions have been adjusted for reporting purposes.`;
+    const fy = getCurrentFinancialYear();
+    const finalStartDate = body.startDate || fy.startDate;
+    const finalEndDate = body.endDate || fy.endDate;
 
-  if (body.format === "pdf") {
-    const html = generateHtml("collection-report-modified.hbs", {
-      dateRange: { startDate: finalStartDate, endDate: finalEndDate },
-      totalCollection: summary.totalCollection,
-      serviceBreakdown: serviceArr,
-      paymentBreakdown: paymentArr,
-      cases: casesData,
-      adjustmentNote,
+    const cases = await fetchCollectionData(supabase, profile.organization_id, finalStartDate, finalEndDate);
+
+    let actualTotal = 0;
+    let actualCashTotal = 0;
+    cases.forEach((c: any) => {
+      const amt = Number(c.amount || 0);
+      actualTotal += amt;
+      if (c.payment_mode === "Cash") actualCashTotal += amt;
     });
 
-    return {
-      data: {
-        content: html,
-        contentType: "text/html; charset=utf-8",
-        filename: "collection-report-modified.html",
-      },
-    };
-  } else if (body.format === "xlsx") {
-    const buffer = await generateCollectionExcel({
-      dateRange: { startDate: finalStartDate, endDate: finalEndDate },
-      totalCollection: summary.totalCollection,
-      serviceBreakdown: serviceArr,
-      paymentBreakdown: paymentArr,
-      cases: casesData,
+    let cashReduction = 0;
+    if (body.targetAmount !== undefined && body.targetAmount !== null) {
+      cashReduction = actualTotal - Number(body.targetAmount);
+      if (cashReduction < 0) cashReduction = 0;
+      if (cashReduction > actualCashTotal) cashReduction = actualCashTotal;
+    } else {
+      cashReduction = actualCashTotal * (body.percentage / 100);
+    }
+
+    const cashRatio = actualCashTotal > 0 ? (actualCashTotal - cashReduction) / actualCashTotal : 1;
+
+    const modifiedCases = cases.map((caseItem: any) => {
+      let amount = Number(caseItem.amount || 0);
+      if (caseItem.payment_mode === "Cash") {
+        amount = Math.round(amount * cashRatio);
+      }
+      return { ...caseItem, amount };
     });
 
-    return {
-      data: {
-        content: buffer,
-        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        filename: "collection-report-modified.xlsx",
-      },
-    };
-  } else {
-    const md = buildMarkdown(
-      finalStartDate,
-      finalEndDate,
-      summary,
-      0,
-      serviceArr,
-      paymentArr,
-      [],
-      "Collection Report (Modified)",
-      adjustmentNote,
-    );
+    const summary = processCollectionData(modifiedCases);
+    const { serviceArr, paymentArr, casesData } = buildExportData(modifiedCases, summary);
+    const adjustmentNote = `Note: Cash transactions have been adjusted for reporting purposes.`;
 
-    return {
-      data: {
-        content: md,
-        contentType: "text/markdown; charset=utf-8",
-        filename: "collection-report-modified.md",
-      },
-    };
+    if (body.format === "pdf") {
+      const html = generateHtml("collection-report-modified.hbs", {
+        dateRange: { startDate: finalStartDate, endDate: finalEndDate },
+        totalCollection: summary.totalCollection,
+        serviceBreakdown: serviceArr,
+        paymentBreakdown: paymentArr,
+        cases: casesData,
+        adjustmentNote,
+      });
+
+      return {
+        data: {
+          content: html,
+          contentType: "text/html; charset=utf-8",
+          filename: "collection-report-modified.html",
+        },
+      };
+    } else if (body.format === "xlsx") {
+      const buffer = await generateCollectionExcel({
+        dateRange: { startDate: finalStartDate, endDate: finalEndDate },
+        totalCollection: summary.totalCollection,
+        serviceBreakdown: serviceArr,
+        paymentBreakdown: paymentArr,
+        cases: casesData,
+      });
+
+      return {
+        data: {
+          content: buffer,
+          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          filename: "collection-report-modified.xlsx",
+        },
+      };
+    } else {
+      const md = buildMarkdown(
+        finalStartDate,
+        finalEndDate,
+        summary,
+        0,
+        serviceArr,
+        paymentArr,
+        [],
+        "Collection Report (Modified)",
+        adjustmentNote,
+      );
+
+      return {
+        data: {
+          content: md,
+          contentType: "text/markdown; charset=utf-8",
+          filename: "collection-report-modified.md",
+        },
+      };
+    }
+  } catch (err) {
+    captureServiceError(err, "exportModifiedCollectionService");
+    return { error: "An unexpected error occurred while exporting modified collection", status: 500 };
   }
 };

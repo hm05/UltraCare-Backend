@@ -71,9 +71,8 @@ export function getRecentFinancialYears(count: number = 5, includeNext: boolean 
 
     const years: FinancialYearPeriod[] = [];
     const startOffset = includeNext ? 1 : 0;
-    const endOffset = includeNext ? count - 1 : count;
 
-    for (let i = startOffset; i >= -endOffset; i--) {
+    for (let i = startOffset; i > startOffset - count; i--) {
         const fyStartYear = currentStartYear + i;
         const fyEndYear = fyStartYear + 1;
 

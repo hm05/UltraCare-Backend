@@ -1,7 +1,8 @@
 import type { Context } from "hono";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AppBindings } from "../types/app";
 import { getSupabaseAdmin } from "../db";
+import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
+import { captureServiceError } from "../utils/sentry";
 import { dateRangeQuerySchema, modifiedCollectionExportSchema } from "../schemas/referral";
 import {
   getCollectionInformationService,
@@ -13,10 +14,6 @@ import {
 
 type AppContext = Context<AppBindings>;
 
-function validationErrorResponse(c: AppContext, error: any) {
-  return c.json({ error: "Validation failed", details: error.flatten().fieldErrors }, 400);
-}
-
 export const getCollectionInformation = async (c: AppContext) => {
   try {
     const query = c.req.query();
@@ -24,7 +21,7 @@ export const getCollectionInformation = async (c: AppContext) => {
       startDate: query.startDate,
       endDate: query.endDate,
     });
-    if (!parsed.success) return validationErrorResponse(c, parsed.error);
+    if (!parsed.success) return validationError(c, parsed.error);
 
     const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
@@ -35,12 +32,12 @@ export const getCollectionInformation = async (c: AppContext) => {
       parsed.data.startDate,
       parsed.data.endDate,
     );
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    console.error("getCollectionInformation handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "getCollectionInformation");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -51,7 +48,7 @@ export const exportCollectionPDF = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await exportCollectionPDFService(supabase, user.id, query.startDate, query.endDate);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.content, {
       status: 200,
@@ -61,8 +58,8 @@ export const exportCollectionPDF = async (c: AppContext) => {
       },
     });
   } catch (err) {
-    console.error("exportCollectionPDF handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportCollectionPDF");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -73,7 +70,7 @@ export const exportCollectionExcel = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await exportCollectionExcelService(supabase, user.id, query.startDate, query.endDate);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.content, {
       status: 200,
@@ -83,8 +80,8 @@ export const exportCollectionExcel = async (c: AppContext) => {
       },
     });
   } catch (err) {
-    console.error("exportCollectionExcel handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportCollectionExcel");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -95,7 +92,7 @@ export const exportCollectionMarkdown = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await exportCollectionMarkdownService(supabase, user.id, query.startDate, query.endDate);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.content, {
       status: 200,
@@ -105,8 +102,8 @@ export const exportCollectionMarkdown = async (c: AppContext) => {
       },
     });
   } catch (err) {
-    console.error("exportCollectionMarkdown handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportCollectionMarkdown");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -114,7 +111,7 @@ export const exportModifiedCollection = async (c: AppContext) => {
   try {
     const json = await c.req.json().catch(() => ({}));
     const parsed = modifiedCollectionExportSchema.safeParse(json);
-    if (!parsed.success) return validationErrorResponse(c, parsed.error);
+    if (!parsed.success) return validationError(c, parsed.error);
 
     const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
@@ -123,7 +120,7 @@ export const exportModifiedCollection = async (c: AppContext) => {
       ...parsed.data,
       targetAmount: (json as any).targetAmount,
     });
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.content, {
       status: 200,
@@ -133,7 +130,7 @@ export const exportModifiedCollection = async (c: AppContext) => {
       },
     });
   } catch (err) {
-    console.error("exportModifiedCollection handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportModifiedCollection");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };

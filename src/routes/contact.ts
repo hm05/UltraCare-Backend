@@ -1,12 +1,12 @@
 import { Hono } from "hono";
-import { submitContactHandler } from "../controllers/contactController";
+import { submitContact } from "../controllers/contactController";
 
 const contactRoutes = new Hono();
 
 // Public endpoint - no auth required
 contactRoutes.post(
     "/contact",
-    submitContactHandler
+    submitContact
 );
 
 export default contactRoutes;

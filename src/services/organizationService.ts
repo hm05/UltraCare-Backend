@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { captureServiceError } from "../utils/sentry";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -62,7 +63,7 @@ export const organizationSetupService = async (
     .single();
 
   if (orgError || !orgData) {
-    console.error("Organization insert error:", orgError);
+    captureServiceError(orgError ?? new Error("No orgData returned"), "organizationSetupService", { step: "orgInsert" });
     return { error: orgError?.message ?? "Organization setup failed", status: 500 };
   }
 
@@ -73,7 +74,7 @@ export const organizationSetupService = async (
     .eq("id", userId);
 
   if (linkError) {
-    console.error("Profile org link error:", linkError);
+    captureServiceError(linkError, "organizationSetupService", { step: "profileOrgLink" });
     await adminSupabase.from("organizations").delete().eq("id", orgData.id);
     return { error: linkError.message ?? "Failed to link organization", status: 500 };
   }
@@ -187,6 +188,16 @@ export const updateOrganizationInfoService = async (
     return { error: error?.message ?? "Unable to update organization", status: 500 };
   }
 
+  // Log activity
+  await supabase.from("activity_logs").insert({
+    organization_id: profile.organization_id,
+    user_id: userId,
+    action: "updated_organization_info",
+    entity_type: "organization",
+    entity_id: profile.organization_id,
+    details: { fields: Object.keys(updates) }
+  });
+
   return { data: { message: "Organization updated", organization: data } };
 };
 
@@ -260,6 +271,18 @@ export const updatePricingService = async (
     return { error: error.message, status: 500 };
   }
 
+  // Log activity
+  await supabase.from("activity_logs").insert({
+    organization_id: profile.organization_id,
+    user_id: userId,
+    action: "updated_pricing",
+    entity_type: "organization",
+    entity_id: profile.organization_id,
+    details: { 
+      fields: Object.keys(body).filter(k => body[k as keyof typeof body] !== undefined)
+    }
+  });
+
   return { data: { message: "Pricing updated", pricing: data } };
 };
 
@@ -318,6 +341,7 @@ export const getOrganizationDashboardService = async (
     .lte("created_at", end);
 
   if (periodCasesError) {
+    captureServiceError(periodCasesError, "getOrganizationDashboardService", { step: "periodCases" });
     return { error: periodCasesError.message, status: 500 };
   }
 
@@ -330,6 +354,7 @@ export const getOrganizationDashboardService = async (
     .lte("created_at", fyEnd);
 
   if (fyCasesError) {
+    captureServiceError(fyCasesError, "getOrganizationDashboardService", { step: "fyCases" });
     return { error: fyCasesError.message, status: 500 };
   }
 
@@ -438,6 +463,7 @@ export const getReportTemplatesService = async (
     .order("report_type");
 
   if (error) {
+    captureServiceError(error, "getReportTemplatesService");
     return { error: error.message, status: 500 };
   }
 
@@ -474,8 +500,19 @@ export const upsertReportTemplateService = async (
     .single();
 
   if (error) {
+    captureServiceError(error, "upsertReportTemplateService");
     return { error: error.message, status: 500 };
   }
+
+  // Log activity
+  await supabase.from("activity_logs").insert({
+    organization_id: profile.organization_id,
+    user_id: userId,
+    action: "updated_report_template",
+    entity_type: "report_template",
+    entity_id: data.id,
+    details: { report_type: reportType }
+  });
 
   return { data: { message: "Template saved", template: data } };
 };
@@ -502,6 +539,7 @@ export const listStaffService = async (
     .order("created_at", { ascending: false });
 
   if (error) {
+    captureServiceError(error, "listStaffService");
     return { error: error.message, status: 500 };
   }
 
@@ -562,7 +600,7 @@ export const createStaffService = async (
   });
 
   if (authError || !authData.user) {
-    console.error("createStaff: auth error:", authError);
+    captureServiceError(authError ?? new Error("No auth user returned"), "createStaffService", { step: "authCreate" });
     return { error: authError?.message ?? "Unable to create staff user", status: 400 };
   }
 
@@ -584,8 +622,7 @@ export const createStaffService = async (
     .single();
 
   if (insertError) {
-    console.error("createStaff: profile insert error:", insertError);
-    // Rollback: delete the auth user to avoid orphan records
+    captureServiceError(insertError, "createStaffService", { step: "profileInsert" });
     await adminSupabase.auth.admin.deleteUser(authData.user.id);
     return { error: insertError.message ?? "Profile setup failed", status: 500 };
   }
@@ -615,7 +652,6 @@ export const deleteStaffService = async (
     .select("organization_id, role")
     .eq("id", staffId)
     .single();
-
   if (!callerProfile?.organization_id || !targetProfile) {
     return { error: "Staff member not found", status: 404 };
   }
@@ -632,9 +668,19 @@ export const deleteStaffService = async (
   const { error } = await adminSupabase.auth.admin.deleteUser(staffId);
 
   if (error) {
-    console.error("deleteStaff: auth error", error);
+    captureServiceError(error, "deleteStaffService");
     return { error: error.message ?? "Unable to delete staff", status: 500 };
   }
+
+  // Log activity
+  await adminSupabase.from("activity_logs").insert({
+    organization_id: callerProfile.organization_id,
+    user_id: callerId,
+    action: "deleted_staff",
+    entity_type: "staff",
+    entity_id: staffId,
+    details: { deleted_staff_id: staffId }
+  });
 
   return { data: { message: "Staff member deleted successfully" } };
 };
