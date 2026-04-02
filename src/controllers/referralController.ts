@@ -60,6 +60,8 @@ export const listReferralDoctors = async (c: AppContext) => {
 export const getReferralReport = async (c: AppContext) => {
   try {
     const doctorId = c.req.param("doctorId");
+    if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
+
     const query = c.req.query();
     const parsed = dateRangeQuerySchema.safeParse({ startDate: query.startDate, endDate: query.endDate });
     if (!parsed.success) return validationError(c, parsed.error);
@@ -90,6 +92,8 @@ export const getReferralReport = async (c: AppContext) => {
 export const exportReferralDoctorPDF = async (c: AppContext) => {
   try {
     const doctorId = c.req.param("doctorId");
+    if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
+
     const query = c.req.query();
     const user = c.get("user");
 

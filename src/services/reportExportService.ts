@@ -328,12 +328,12 @@ export const exportReportHtmlService = async (
     const filename = `report-${context.patient.name}-${context.report.id}.html`;
     return { data: { html, filename } };
   } catch (templateError: any) {
-    captureServiceError(templateError, "exportReportHtmlService");
+    captureServiceError(templateError, "exportReportHtmlService", {
       error: templateError.message,
       stack: templateError.stack,
       caseId,
       reportId,
-      contextKeys: Object.keys(context)
+      contextKeys: Object.keys(context).join(", ")
     });
     return { error: "Failed to generate report template", status: 500 };
   }

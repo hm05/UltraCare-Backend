@@ -41,6 +41,7 @@ export const getSignedUrl = async (c: AppContext) => {
   try {
     const user       = c.get("user");
     const objectName = c.req.param("filename");
+    if (!objectName) return errorResponse(c, "filename is required", "filename is required", STATUS_CODES.BAD_REQUEST);
 
     const result = await getSignedUrlService(getSupabase(c.env), c.env, user.id, objectName);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
@@ -56,6 +57,7 @@ export const deleteReportFile = async (c: AppContext) => {
   try {
     const user       = c.get("user");
     const objectName = c.req.param("filename");
+    if (!objectName) return errorResponse(c, "filename is required", "filename is required", STATUS_CODES.BAD_REQUEST);
 
     const result = await deleteReportFileService(getSupabase(c.env), c.env, user.id, objectName);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
