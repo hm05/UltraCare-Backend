@@ -1,4 +1,9 @@
 import { checkKvRateLimit } from "../../middleware/rateLimit";
+import * as sentry from "../../utils/sentry";
+
+jest.mock("../../utils/sentry", () => ({
+  captureServiceError: jest.fn(),
+}));
 
 describe("checkKvRateLimit", () => {
   it("allows requests under the limit", async () => {
@@ -63,15 +68,20 @@ describe("checkKvRateLimit", () => {
   it("fails open when KV throws an error", async () => {
     const mockKv = {
       get: jest.fn().mockRejectedValue(new Error("Database disconnected")),
-      put: jest.fn() // Unused
+      put: jest.fn()
     } as any;
 
-    // Suppress expected console.error visually
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
 
     const result = await checkKvRateLimit(mockKv, "test-key", 5, 600);
     expect(result.allowed).toBe(true);
-    expect(result.remaining).toBe(5); 
+    expect(result.remaining).toBe(5);
+
+    expect(sentry.captureServiceError).toHaveBeenCalledWith(
+      expect.any(Error),
+      "checkKvRateLimit",
+      { step: "kvRead" }
+    );
 
     spy.mockRestore();
   });

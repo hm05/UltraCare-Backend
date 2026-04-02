@@ -1,5 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import type { AppBindings } from "../types/app";
+import { captureServiceError } from "../utils/sentry";
 
 // ─── Configuration ─────────────────────────────────────────────────────────
 const REGISTER_LIMIT = 5;
@@ -67,7 +68,8 @@ export async function checkKvRateLimit(
     });
     return { allowed: true, remaining: limit - record.count };
   } catch (err) {
-    // KV error — fail-open with a warning log (Sentry will catch this)
+    // KV error — fail-open with a warning log
+    captureServiceError(err, "checkKvRateLimit", { step: "kvRead" });
     console.error("[RateLimit] KV error, failing open:", err);
     return { allowed: true, remaining: limit };
   }

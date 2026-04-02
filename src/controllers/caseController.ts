@@ -38,7 +38,14 @@ export const createCase = async (c: AppContext) => {
     const authedUser = c.get("user");
 
     const result = await createCaseService(supabase, authedUser.id, parsed.data);
-    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
+    if (result.error) {
+      return errorResponse(
+        c,
+        result.error,
+        String(result.error),
+        result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR
+      );
+    }
 
     return successResponse(c, result.data, "Case created successfully", STATUS_CODES.CREATED);
   } catch (err) {

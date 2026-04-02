@@ -33,6 +33,7 @@ export const sendMail = async (
             try {
                 if (att.path) {
                     if (OCI_BASE && !att.path.startsWith(OCI_BASE)) {
+                        captureServiceError(new Error("Blocked unsafe attachment URL"), "sendMail", { step: "ssrfGuard", path: att.path });
                         console.warn(`[mailer] Blocked unsafe attachment URL: ${att.path}`);
                         continue;
                     }

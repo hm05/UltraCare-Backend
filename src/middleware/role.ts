@@ -1,6 +1,7 @@
 import { createMiddleware } from "hono/factory";
 import type { AppBindings } from "../types/app";
 import { getSupabaseAdmin } from "../db";
+import { captureServiceError } from "../utils/sentry";
 
 // Assumes a `role` column exists on the `profiles` table and that:
 // - staff have role = 'staff'
@@ -22,7 +23,7 @@ async function getUserRole(c: Parameters<ReturnType<typeof createMiddleware<AppB
     .single();
 
   if (error) {
-    console.error("role lookup error:", error);
+    captureServiceError(error, "getUserRole");
     return {
       role: null as string | null,
       errorResponse: c.json({ error: "Unable to verify permissions" }, 500),

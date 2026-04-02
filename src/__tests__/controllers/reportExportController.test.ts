@@ -343,4 +343,112 @@ describe("reportExportController", () => {
     const res = await exportFormF(ctx);
     expect(res.status).toBe(500);
   });
+
+  it("emailReport outer catch returns 500 when param throws", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation(() => { throw new Error("param crash"); });
+    const res = await emailReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("exportReportHtml uses empty string when user email is null", async () => {
+    const ctx = makeCtx() as any;
+    ctx.get.mockReturnValue({ id: "user-1", email: null });
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    (reportExportService.exportReportHtmlService as jest.Mock).mockResolvedValue({ data: { html: "<h1>x</h1>", filename: "x.html" } });
+    const res = await exportReportHtml(ctx);
+    expect(res.status).toBe(200);
+  });
+
+  it("exportReportMarkdown uses empty string when user email is null", async () => {
+    const ctx = makeCtx() as any;
+    ctx.get.mockReturnValue({ id: "user-1", email: null });
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    (reportExportService.exportReportMarkdownService as jest.Mock).mockResolvedValue({ data: { md: "# x", filename: "x.md" } });
+    const res = await exportReportMarkdown(ctx);
+    expect(res.status).toBe(200);
+  });
+
+  it("exportReportMarkdown falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    (reportExportService.exportReportMarkdownService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await exportReportMarkdown(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("emailReport falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    ctx.req.json.mockResolvedValue({ email: "to@example.com" });
+    (reportExportService.emailReportService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await emailReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("exportFormF catch returns 500 for non-Error throws", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    jest.spyOn(reportExportService, "exportFormFService").mockImplementationOnce(() => { throw "raw string error"; });
+    const res = await exportFormF(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("emailReport uses empty string when user email is null", async () => {
+    const ctx = makeCtx() as any;
+    ctx.get.mockReturnValue({ id: "user-1", email: null });
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    ctx.req.json.mockResolvedValue({ email: "to@example.com" });
+    (reportExportService.emailReportService as jest.Mock).mockResolvedValue({ data: {} });
+    const res = await emailReport(ctx);
+    expect(res.status).toBe(200);
+  });
+
+  it("printPatientReport uses empty string when user email is null", async () => {
+    const ctx = makeCtx() as any;
+    ctx.get.mockReturnValue({ id: "user-1", email: null });
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    (reportExportService.printPatientReportService as jest.Mock).mockResolvedValue({ data: { html: "<h1>x</h1>" } });
+    const res = await printPatientReport(ctx);
+    expect(res.status).toBe(200);
+  });
+
+  describe("exportFormF debug logging coverage", () => {
+    it("exportFormF skips debug in production environment", async () => {
+      const ctx = makeCtx() as any;
+      ctx.env = { ENVIRONMENT: "production" };
+      ctx.req.param.mockReturnValue("case-1");
+      (reportExportService.exportFormFService as jest.Mock).mockResolvedValue({ data: { html: "<h1>f</h1>" } });
+      const res = await exportFormF(ctx);
+      expect(res.status).toBe(200);
+    });
+
+    it("exportFormF skips debug when NODE_ENV is production", async () => {
+      const originalNodeEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      const ctx = makeCtx() as any;
+      ctx.req.param.mockReturnValue("case-1");
+      (reportExportService.exportFormFService as jest.Mock).mockResolvedValue({ data: { html: "<h1>f</h1>" } });
+      const res = await exportFormF(ctx);
+      expect(res.status).toBe(200);
+      process.env.NODE_ENV = originalNodeEnv;
+    });
+
+    it("exportFormF skips debug when missing caseId in production", async () => {
+      const ctx = makeCtx() as any;
+      ctx.env = { ENVIRONMENT: "production" };
+      ctx.req.param.mockReturnValue("");
+      const res = await exportFormF(ctx);
+      expect(res.status).toBe(400);
+    });
+
+    it("exportFormF skips debug when processing in production", async () => {
+      const ctx = makeCtx() as any;
+      ctx.env = { ENVIRONMENT: "production" };
+      ctx.req.param.mockReturnValue("case-1");
+      (reportExportService.exportFormFService as jest.Mock).mockResolvedValue({ data: { html: "<h1>f</h1>" } });
+      const res = await exportFormF(ctx);
+      expect(res.status).toBe(200);
+    });
+  });
 });

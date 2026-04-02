@@ -355,6 +355,15 @@ describe("authController API Endpoints", () => {
       expect(result.data.success).toBe(false);
     });
 
+    it("login returns 500 when service throws", async () => {
+      mockContext.req.json.mockResolvedValue({ email: "test@example.com", password: "Password123" });
+      jest.spyOn(authService, "loginDoctorService")
+        .mockRejectedValueOnce(new Error("unexpected crash"));
+      const result = await login(mockContext) as any;
+      expect(result.status).toBe(STATUS_CODES.INTERNAL_SERVER_ERROR);
+      expect(result.data.success).toBe(false);
+    });
+
     it("staffForgotPassword returns 500 when service throws", async () => {
       mockContext.req.json.mockResolvedValue({ email: "staff@ex.com" });
       jest.spyOn(authService, "forgotPasswordService")

@@ -503,4 +503,131 @@ describe("caseController endpoints", () => {
     const res = await deleteDocument(ctx);
     expect(res.status).toBe(500);
   });
+
+  it("createCase falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.json.mockResolvedValue({ patientId: "123e4567-e89b-12d3-a456-426614174000", serviceType: "Sonography", paymentMode: "Cash" });
+    (caseService.createCaseService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await createCase(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("editCase falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    ctx.req.json.mockResolvedValue({ serviceType: "X-Ray" });
+    (caseService.editCaseService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await editCase(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("deleteCase falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    (caseService.deleteCaseService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await deleteCase(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("logVisit falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    ctx.req.json.mockResolvedValue({ notes: "visit" });
+    (caseService.logVisitService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await logVisit(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("createReport (case) falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    ctx.req.json.mockResolvedValue({ content: "ok" });
+    (caseService.createReportService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await createReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("doctorDailyCases falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.query.mockReturnValue({ date: "2024-03-15" });
+    (caseService.getDailyCasesService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await doctorDailyCases(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("getCaseDetail falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    (caseService.getCaseDetailService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await getCaseDetail(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("listAllCases falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.query.mockImplementation((k?: string) => {
+      if (k === "q") return "john";
+      if (k === "page") return "1";
+      if (k === "limit") return "10";
+      return {};
+    });
+    (caseService.listAllCasesService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await listAllCases(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("deleteReport falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    (caseService.deleteReportService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await deleteReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("createDocument falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    ctx.req.json.mockResolvedValue({ fileUrl: "https://example.com/a.pdf", fileName: "a.pdf" });
+    (caseService.createDocumentService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await createDocument(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("deleteDocument falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "doc-1"));
+    (caseService.deleteDocumentService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await deleteDocument(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("editCase returns 400 for invalid payload", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    ctx.req.json.mockResolvedValue({ serviceType: 12345 });
+    const res = await editCase(ctx);
+    expect(res.status).toBe(400);
+  });
+
+  it("logVisit returns 400 for invalid payload", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    ctx.req.json.mockResolvedValue({ notes: 99999 });
+    const res = await logVisit(ctx);
+    expect(res.status).toBe(400);
+  });
+
+  it("listAllCases uses default page and limit when query params are absent", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.query.mockImplementation((k?: string) => {
+      if (k === "q") return "";
+      if (k === "page") return undefined;
+      if (k === "limit") return undefined;
+      return {};
+    });
+    (caseService.listAllCasesService as jest.Mock).mockResolvedValue({ data: { cases: [] } });
+    const res = await listAllCases(ctx);
+    expect(res.status).toBe(200);
+    expect(caseService.listAllCasesService).toHaveBeenCalledWith(expect.anything(), "user-1", "", 1, 10);
+  });
 });

@@ -125,6 +125,21 @@ describe("patientController API Endpoints", () => {
       expect(result.status).toBe(STATUS_CODES.INTERNAL_SERVER_ERROR);
       spy.mockRestore();
     });
+
+    it("returns 400 when patientSearchQuerySchema validation fails", async () => {
+      const { ZodError, ZodIssueCode } = require("zod");
+      const { patientSearchQuerySchema } = require("../../schemas/case");
+      const zodError = new ZodError([{ code: ZodIssueCode.custom, message: "Validation failed", path: [] }]);
+      const spy = jest.spyOn(patientSearchQuerySchema, "safeParse").mockReturnValueOnce({
+        success: false,
+        error: zodError,
+      });
+      mockContext.req.query.mockReturnValue({});
+
+      const result = await patientSearch(mockContext) as any;
+      expect(result.status).toBe(STATUS_CODES.BAD_REQUEST);
+      spy.mockRestore();
+    });
   });
 
   describe("patientChronology", () => {

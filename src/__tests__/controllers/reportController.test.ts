@@ -410,4 +410,98 @@ describe("reportController", () => {
     const res = await reorderReportImages(ctx);
     expect(res.status).toBe(500);
   });
+
+  it("listReports falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    (reportService.listReportsService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await listReports(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("getReport falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    (reportService.getReportService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await getReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("createReport falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("case-1");
+    ctx.req.json.mockResolvedValue({ type: "X-Ray", status: "draft" });
+    (reportService.createReportService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await createReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("updateReport returns 400 for invalid payload", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    ctx.req.json.mockResolvedValue({ content: 99999 });
+    const res = await updateReport(ctx);
+    expect(res.status).toBe(400);
+  });
+
+  it("updateReport falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    ctx.req.json.mockResolvedValue({ content: "updated" });
+    (reportService.updateReportService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await updateReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("updateReportStatus falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
+    ctx.req.json.mockResolvedValue({ status: "signed" });
+    (reportService.updateReportStatusService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await updateReportStatus(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("addReportImage falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("rep-1");
+    ctx.req.json.mockResolvedValue({ imageUrl: "https://example.com/x.png", isKeyImage: false });
+    (reportService.addReportImageService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await addReportImage(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("updateReportImage returns 400 for invalid payload", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "reportId" ? "rep-1" : "img-1"));
+    ctx.req.json.mockResolvedValue({ displayOrder: -5 });
+    const res = await updateReportImage(ctx);
+    expect(res.status).toBe(400);
+  });
+
+  it("updateReportImage falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "reportId" ? "rep-1" : "img-1"));
+    ctx.req.json.mockResolvedValue({ caption: "c" });
+    (reportService.updateReportImageService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await updateReportImage(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("deleteReportImage falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockImplementation((k: string) => (k === "reportId" ? "rep-1" : "img-1"));
+    (reportService.deleteReportImageService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await deleteReportImage(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("reorderReportImages falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("rep-1");
+    ctx.req.json.mockResolvedValue({ imageIds: ["123e4567-e89b-12d3-a456-426614174000"] });
+    (reportService.reorderReportImagesService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await reorderReportImages(ctx);
+    expect(res.status).toBe(500);
+  });
 });

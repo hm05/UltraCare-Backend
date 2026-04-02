@@ -222,4 +222,60 @@ describe("referralController", () => {
     const res = await deleteReferralDoctor(ctx);
     expect(res.status).toBe(500);
   });
+
+  it("registerReferralDoctor falls back to OK when success status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.json.mockResolvedValue({ doctorName: "Dr A", hospitalName: "H", referralPercentage: 10 });
+    (referralService.registerReferralDoctorService as jest.Mock).mockResolvedValue({ data: {} });
+    const res = await registerReferralDoctor(ctx);
+    expect(res.status).toBe(200);
+  });
+
+  it("registerReferralDoctor handles json parse failure gracefully returning 400", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.json.mockRejectedValueOnce(new Error("bad json"));
+    const res = await registerReferralDoctor(ctx);
+    expect(res.status).toBe(400);
+  });
+
+  it("listReferralDoctors falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    (referralService.listReferralDoctorsService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await listReferralDoctors(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("getReferralReport falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("doc-1");
+    ctx.req.query.mockReturnValue({ startDate: "2024-01-01", endDate: "2024-01-31" });
+    (referralService.getReferralReportService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await getReferralReport(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("exportReferralDoctorPDF falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("doc-1");
+    (referralService.exportReferralDoctorPDFService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await exportReferralDoctorPDF(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("exportReferralDashboard falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.query.mockReturnValue({ format: "pdf" });
+    (referralService.exportReferralDashboardService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await exportReferralDashboard(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("deleteReferralDoctor falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("doc-1");
+    (referralService.deleteReferralDoctorService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await deleteReferralDoctor(ctx);
+    expect(res.status).toBe(500);
+  });
 });
+

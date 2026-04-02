@@ -429,4 +429,91 @@ describe("organizationController", () => {
     const res = await organizationSetup(ctx);
     expect(res.status).toBe(500);
   });
+
+  it("organizationSetup falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.json.mockResolvedValue({ organizationName: "UltraCare" });
+    (organizationService.organizationSetupService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await organizationSetup(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("getOrganizationInfo falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    (organizationService.getOrganizationInfoService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await getOrganizationInfo(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("updateOrganizationInfo falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.json.mockResolvedValue({ organizationName: "New" });
+    (organizationService.updateOrganizationInfoService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await updateOrganizationInfo(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("getPricing falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    (organizationService.getPricingService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await getPricing(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("updatePricing falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.json.mockResolvedValue({
+      xrayPrice: 100,
+      ctPrice: 200,
+      mriPrice: 300,
+      sonographyPrice: 400,
+      obsSonographyPrice: 500,
+    });
+    (organizationService.updatePricingService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await updatePricing(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("getOrganizationDashboard falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.query.mockReturnValue({ period: "daily", date: "2024-03-15" });
+    (organizationService.getOrganizationDashboardService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await getOrganizationDashboard(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("getReportTemplates falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    (organizationService.getReportTemplatesService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await getReportTemplates(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("listStaff falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    (organizationService.listStaffService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await listStaff(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("createStaff falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.json.mockResolvedValue({
+      username: "staff_1",
+      password: "password123",
+      firstName: "A",
+      lastName: "B",
+    });
+    (organizationService.createStaffService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await createStaff(ctx);
+    expect(res.status).toBe(500);
+  });
+
+  it("deleteStaff falls back to 500 when service status is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue("staff-1");
+    (organizationService.deleteStaffService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await deleteStaff(ctx);
+    expect(res.status).toBe(500);
+  });
 });
