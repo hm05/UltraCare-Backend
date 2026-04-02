@@ -1,11 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Constants
-// ─────────────────────────────────────────────────────────────────────────────
-
-const RESEND_API_URL = "https://api.resend.com/emails";
-const TEAM_INBOX     = "ultracare@nexeo-security.tech";
+import { captureServiceError } from "../utils/sentry";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -21,9 +15,6 @@ export interface ServiceResult<T> {
 // Private helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Notification email sent to the UltraCare team inbox.
- */
 function buildTeamNotificationEmail(
   name: string,
   email: string,
@@ -55,9 +46,6 @@ function buildTeamNotificationEmail(
   `;
 }
 
-/**
- * Thank-you email sent back to the person who submitted the form.
- */
 function buildThankYouEmail(name: string): string {
   return `
     <div style="font-family: sans-serif; max-width: 600px; margin: auto;">
@@ -82,15 +70,13 @@ function buildThankYouEmail(name: string): string {
   `;
 }
 
-/**
- * Send a single email via the Resend REST API.
- */
 async function sendEmail(
+  apiUrl: string,
   apiKey: string,
   from: string,
   payload: { to: string; subject: string; html: string },
 ): Promise<void> {
-  const res = await fetch(RESEND_API_URL, {
+  const res = await fetch(apiUrl, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${apiKey}`,
@@ -116,50 +102,58 @@ async function sendEmail(
 
 export const submitContactService = async (
   adminSupabase: SupabaseClient,
-  resendApiKey: string,
-  emailFrom: string,
+  env: any,
   input: { name: string; email: string; subject?: string | null; message: string },
 ): Promise<ServiceResult<{ id: string; name: string; email: string; subject: string | null; created_at: string }>> => {
-  const { name, email, subject, message } = input;
+  try {
+    const { name, email, subject, message } = input;
 
-  // ── 1. Persist the request ───────────────────────────────────────────────
-  const { data, error } = await adminSupabase
-    .from("contact_requests")
-    .insert({
-      name,
-      email,
-      subject: subject ?? null,
-      message,
-    })
-    .select("id, name, email, subject, created_at")
-    .single();
+    // ── 1. Persist the request ───────────────────────────────────────────────
+    const { data, error } = await adminSupabase
+      .from("contact_requests")
+      .insert({
+        name,
+        email,
+        subject: subject ?? null,
+        message,
+      })
+      .select("id, name, email, subject, created_at")
+      .single();
 
-  if (error || !data) {
-    console.error("Contact request insert error:", error);
-    return { error: error?.message ?? "Unable to submit contact request", status: 500 };
+    if (error || !data) {
+      captureServiceError(error ?? new Error("No data returned"), "submitContactService", { step: "dbInsert" });
+      return { error: error?.message ?? "Unable to submit contact request", status: 500 };
+    }
+
+    // ── 2. Send emails via Resend REST API ───────────────────────────────────
+    const resendApiUrl = env.RESEND_API_URL;
+    const teamInbox = env.TEAM_INBOX;
+    const resendApiKey = env.RESEND_API_KEY;
+    const emailFrom = env.EMAIL_FROM;
+
+    const [notificationResult, thankYouResult] = await Promise.allSettled([
+      sendEmail(resendApiUrl, resendApiKey, emailFrom, {
+        to:      teamInbox,
+        subject: `New Contact Request: ${subject ?? "No subject"} (from ${name})`,
+        html:    buildTeamNotificationEmail(name, email, subject, message),
+      }),
+      sendEmail(resendApiUrl, resendApiKey, emailFrom, {
+        to:      email,
+        subject: "We've received your message — UltraCare",
+        html:    buildThankYouEmail(name),
+      }),
+    ]);
+
+    if (notificationResult.status === "rejected") {
+      captureServiceError(notificationResult.reason, "submitContactService", { step: "teamNotificationEmail" });
+    }
+    if (thankYouResult.status === "rejected") {
+      captureServiceError(thankYouResult.reason, "submitContactService", { step: "thankYouEmail" });
+    }
+
+    return { data };
+  } catch (err) {
+    captureServiceError(err, "submitContactService");
+    return { error: "An unexpected error occurred while submitting contact request", status: 500 };
   }
-
-  // ── 2. Send emails via Resend REST API ───────────────────────────────────
-  // Fire both in parallel — email failure is non-fatal (request is already saved)
-  const [notificationResult, thankYouResult] = await Promise.allSettled([
-    sendEmail(resendApiKey, emailFrom, {
-      to:      TEAM_INBOX,
-      subject: `New Contact Request: ${subject ?? "No subject"} (from ${name})`,
-      html:    buildTeamNotificationEmail(name, email, subject, message),
-    }),
-    sendEmail(resendApiKey, emailFrom, {
-      to:      email,
-      subject: "We've received your message — UltraCare",
-      html:    buildThankYouEmail(name),
-    }),
-  ]);
-
-  if (notificationResult.status === "rejected") {
-    console.error("Failed to send team notification email:", notificationResult.reason);
-  }
-  if (thankYouResult.status === "rejected") {
-    console.error("Failed to send thank-you email:", thankYouResult.reason);
-  }
-
-  return { data };
 };

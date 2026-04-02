@@ -3,26 +3,26 @@ import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
 import { doctorOnly } from "../middleware/role";
 import {
-  createCaseHandler,
-  editCaseHandler,
-  deleteCaseHandler,
-  logVisitHandler,
-  createReportHandler,
-  doctorDailyCasesHandler,
-  listAllCasesHandler,
-  getCaseDetailHandler,
-  deleteReportHandler,
-  createDocumentHandler,
-  deleteDocumentHandler,
+  createCase,
+  editCase,
+  deleteCase,
+  logVisit,
+  createReport,
+  doctorDailyCases,
+  listAllCases,
+  getCaseDetail,
+  deleteReport,
+  createDocument,
+  deleteDocument,
 } from "../controllers/caseController";
 import {
-  exportReportHtmlHandler,
-  exportReportMarkdownHandler,
+  exportReportHtml,
+  exportReportMarkdown,
   printPatientReport,
   updateReportImage,
   updateReportDescription,
-  emailReportHandler,
-  exportFormFHandler,
+  emailReport,
+  exportFormF,
 } from "../controllers/reportExportController";
 
 const caseRoutes = new Hono<AppBindings>();
@@ -32,49 +32,65 @@ caseRoutes.use(
   authMiddleware
 );
 
+// ─────────────────────────────────────────────────────────────────────────────
+// STATIC ROUTES (must be registered before parameterised routes)
+// ─────────────────────────────────────────────────────────────────────────────
+// IMPORTANT: Static routes must be registered before parameterised routes.
+// Example: /today must come before /:caseId. Never reorder without checking this.
+
 // List all cases with search + pagination
 caseRoutes.get(
   "/",
-  listAllCasesHandler
+  listAllCases
 );
 
 // Create case
 caseRoutes.post(
   "/", 
-  createCaseHandler
+  createCase
 );
+
+// Doctor daily cases
+caseRoutes.get(
+  "/today",
+  doctorDailyCases
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PARAMETERISED ROUTES
+// ─────────────────────────────────────────────────────────────────────────────
 
 // Edit case
 caseRoutes.put(
   "/:caseId", 
-  editCaseHandler
+  editCase
 );
 
 // Delete case (soft delete)
 caseRoutes.delete(
   "/:caseId", 
   doctorOnly, 
-  deleteCaseHandler
+  deleteCase
 );
 
 // Log visit
 caseRoutes.post(
   "/:caseId/visits",
-  logVisitHandler
+  logVisit
 );
 
 // For report creation and modification
 caseRoutes.post(
   "/:caseId/reports",
   doctorOnly,
-  createReportHandler
+  createReport
 );
 
 // For report deletion
 caseRoutes.delete(
   "/:caseId/reports/:reportId",
   doctorOnly,
-  deleteReportHandler
+  deleteReport
 );
 
 // Print patient report
@@ -86,25 +102,25 @@ caseRoutes.get(
 // Report exports
 caseRoutes.get(
   "/:caseId/reports/:reportId/export/html",
-  exportReportHtmlHandler,
+  exportReportHtml,
 );
 
 caseRoutes.get(
   "/:caseId/reports/:reportId/export/md",
-  exportReportMarkdownHandler,
+  exportReportMarkdown,
 );
 
 // Used to generate Form F for patient
 caseRoutes.get(
   "/:caseId/form-f",
-  exportFormFHandler,
+  exportFormF,
 );
 
-// Email's the report to self or other doctor's
+// Email the report to self or other doctor
 caseRoutes.post(
   "/:caseId/reports/:reportId/email",
-  doctorOnly, // Can be doctorOnly or authenticated depending on needs, but keeping matching with other export handlers
-  emailReportHandler,
+  doctorOnly,
+  emailReport,
 );
 
 // Report image/description updates — doctor only
@@ -121,27 +137,20 @@ caseRoutes.patch(
   updateReportDescription,
 );
 
-// Document creation
+// Document operations
 caseRoutes.post(
   "/:caseId/documents",
-  createDocumentHandler
+  createDocument
 );
 caseRoutes.delete(
   "/:caseId/documents/:documentId", 
-  deleteDocumentHandler
+  deleteDocument
 );
 
-// Doctor daily cases
-caseRoutes.get(
-  "/today",
-  doctorDailyCasesHandler
-);
-
-
-// Get single case detail
+// Get single case detail (last, most general parameterised route)
 caseRoutes.get(
   "/:caseId",
-  getCaseDetailHandler
+  getCaseDetail
 );
 
 export default caseRoutes;

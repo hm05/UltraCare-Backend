@@ -1,7 +1,8 @@
 import type { Context } from "hono";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AppBindings } from "../types/app";
 import { getSupabase, getSupabaseAdmin } from "../db";
+import { successResponse, errorResponse, STATUS_CODES } from "../utils/response";
+import { captureServiceError } from "../utils/sentry";
 import {
   uploadReportFileService,
   getSignedUrlService,
@@ -20,19 +21,19 @@ export const uploadReportFile = async (c: AppContext) => {
     const fileEntry = formData.get("file");
 
     if (!fileEntry || typeof fileEntry === "string") {
-      return c.json({ error: "No file provided" }, 400);
+      return errorResponse(c, "No file provided", "No file provided", STATUS_CODES.BAD_REQUEST);
     }
 
     const file     = fileEntry as File;
     const reportId = formData.get("reportId") as string | null;
 
     const result = await uploadReportFileService(supabase, c.env, user.id, file, reportId);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err: any) {
-    console.error("Error uploading file:", err);
-    return c.json({ error: "Internal Server Error", details: err.message }, 500);
+    captureServiceError(err, "uploadReportFile");
+    return errorResponse(c, err.message, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -40,14 +41,15 @@ export const getSignedUrl = async (c: AppContext) => {
   try {
     const user       = c.get("user");
     const objectName = c.req.param("filename");
+    if (!objectName) return errorResponse(c, "filename is required", "filename is required", STATUS_CODES.BAD_REQUEST);
 
     const result = await getSignedUrlService(getSupabase(c.env), c.env, user.id, objectName);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err: any) {
-    console.error("Error getting signed URL:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "getSignedUrl");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -55,14 +57,15 @@ export const deleteReportFile = async (c: AppContext) => {
   try {
     const user       = c.get("user");
     const objectName = c.req.param("filename");
+    if (!objectName) return errorResponse(c, "filename is required", "filename is required", STATUS_CODES.BAD_REQUEST);
 
     const result = await deleteReportFileService(getSupabase(c.env), c.env, user.id, objectName);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err: any) {
-    console.error("Error deleting file:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "deleteReportFile");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -71,26 +74,26 @@ export const listFiles = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await listFilesService(getSupabase(c.env), c.env, user.id);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err: any) {
-    console.error("Error listing files:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "listFiles");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
-export const getSignedUrlHandler = async (c: AppContext) => {
+export const getSignedUrlFromUrl = async (c: AppContext) => {
   try {
     const fileUrl = c.req.query("url");
-    if (!fileUrl) return c.json({ error: "File URL is required" }, 400);
+    if (!fileUrl) return errorResponse(c, "File URL is required", "File URL is required", STATUS_CODES.BAD_REQUEST);
 
     const result = await getSignedUrlHandlerService(c.env, fileUrl);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err: any) {
-    console.error("getSignedUrl error:", err);
-    return c.json({ error: err.message || "Failed to generate signed URL" }, 500);
+    captureServiceError(err, "getSignedUrlFromUrl");
+    return errorResponse(c, err.message || "Failed to generate signed URL", err.message || "Failed to generate signed URL", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };

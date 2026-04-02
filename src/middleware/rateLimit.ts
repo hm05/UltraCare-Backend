@@ -1,5 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import type { AppBindings } from "../types/app";
+import { captureServiceError } from "../utils/sentry";
 
 // ─── Configuration ─────────────────────────────────────────────────────────
 const REGISTER_LIMIT = 5;
@@ -20,7 +21,7 @@ function getClientIp(c: any): string {
   );
 }
 
-async function checkKvRateLimit(
+export async function checkKvRateLimit(
   kv: KVNamespace | undefined,
   key: string,
   limit: number,
@@ -67,7 +68,8 @@ async function checkKvRateLimit(
     });
     return { allowed: true, remaining: limit - record.count };
   } catch (err) {
-    // KV error — fail-open with a warning log (Sentry will catch this)
+    // KV error — fail-open with a warning log
+    captureServiceError(err, "checkKvRateLimit", { step: "kvRead" });
     console.error("[RateLimit] KV error, failing open:", err);
     return { allowed: true, remaining: limit };
   }
@@ -81,7 +83,7 @@ export const rateLimitRegister = createMiddleware<AppBindings>(async (c, next) =
   const result = await checkKvRateLimit(kv, key, REGISTER_LIMIT, REGISTER_WINDOW_SEC);
 
   if (!result.allowed) {
-    c.header("Retry-After", String(result.retryAfterSec ?? REGISTER_WINDOW_SEC));
+    c.header("Retry-After", String(result.retryAfterSec));
     c.header("X-RateLimit-Limit", String(REGISTER_LIMIT));
     c.header("X-RateLimit-Remaining", "0");
     return c.json({ error: "Too many registration attempts. Please try again later." }, 429);
@@ -100,7 +102,7 @@ export const rateLimitLogin = createMiddleware<AppBindings>(async (c, next) => {
   const result = await checkKvRateLimit(kv, key, LOGIN_LIMIT, LOGIN_WINDOW_SEC);
 
   if (!result.allowed) {
-    c.header("Retry-After", String(result.retryAfterSec ?? LOGIN_WINDOW_SEC));
+    c.header("Retry-After", String(result.retryAfterSec));
     c.header("X-RateLimit-Limit", String(LOGIN_LIMIT));
     c.header("X-RateLimit-Remaining", "0");
     return c.json({ error: "Too many login attempts. Please try again later." }, 429);

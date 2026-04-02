@@ -31,4 +31,6 @@ export interface Env {
     EMAIL_APP_PASSWORD: string;
     EMAIL_FROM: string;
     RESEND_API_KEY: string;
+    RESEND_API_URL: string;
+    TEAM_INBOX: string;
 }

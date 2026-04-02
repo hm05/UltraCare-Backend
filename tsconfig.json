@@ -16,7 +16,7 @@
     "declarationMap": true,
     "sourceMap": true,
     "noImplicitAny": true,
-    "types": ["@cloudflare/workers-types", "@types/node"]
+    "types": ["@cloudflare/workers-types", "@types/node", "jest"]
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist"]

@@ -1,7 +1,8 @@
 import type { Context } from "hono";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AppBindings } from "../types/app";
 import { getSupabaseAdmin } from "../db";
+import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
+import { captureServiceError } from "../utils/sentry";
 import {
   createReferralDoctorSchema,
   dateRangeQuerySchema,
@@ -17,25 +18,21 @@ import {
 
 type AppContext = Context<AppBindings>;
 
-function validationErrorResponse(c: AppContext, error: any) {
-  return c.json({ error: "Validation failed", details: error.flatten().fieldErrors }, 400);
-}
-
 export const registerReferralDoctor = async (c: AppContext) => {
   try {
     const json = await c.req.json().catch(() => ({}));
     const parsed = createReferralDoctorSchema.safeParse(json);
-    if (!parsed.success) return validationErrorResponse(c, parsed.error);
+    if (!parsed.success) return validationError(c, parsed.error);
 
     const user = c.get("user");
 
     const result = await registerReferralDoctorService(getSupabaseAdmin(c.env), user.id, parsed.data);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data, (result.status ?? 200) as ContentfulStatusCode);
+    return successResponse(c, result.data, "Success", result.status ?? STATUS_CODES.OK);
   } catch (err) {
-    console.error("registerReferralDoctor handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "registerReferralDoctor");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -44,21 +41,30 @@ export const listReferralDoctors = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await listReferralDoctorsService(getSupabaseAdmin(c.env), user.id);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error){
+      return errorResponse(
+        c, 
+        result.error, 
+        String(result.error), 
+        result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR
+      );
+    }
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    console.error("listReferralDoctors handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "listReferralDoctors");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
 export const getReferralReport = async (c: AppContext) => {
   try {
     const doctorId = c.req.param("doctorId");
-    const query    = c.req.query();
-    const parsed   = dateRangeQuerySchema.safeParse({ startDate: query.startDate, endDate: query.endDate });
-    if (!parsed.success) return validationErrorResponse(c, parsed.error);
+    if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
+
+    const query = c.req.query();
+    const parsed = dateRangeQuerySchema.safeParse({ startDate: query.startDate, endDate: query.endDate });
+    if (!parsed.success) return validationError(c, parsed.error);
 
     const user = c.get("user");
 
@@ -69,20 +75,27 @@ export const getReferralReport = async (c: AppContext) => {
       parsed.data.startDate,
       parsed.data.endDate,
     );
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
-
-    return c.json(result.data);
+    if (result.error){
+      return errorResponse(
+        c, 
+        result.error, 
+        String(result.error), 
+        result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
+    }
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    console.error("getReferralReport handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "getReferralReport");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
 export const exportReferralDoctorPDF = async (c: AppContext) => {
   try {
     const doctorId = c.req.param("doctorId");
-    const query    = c.req.query();
-    const user     = c.get("user");
+    if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
+
+    const query = c.req.query();
+    const user = c.get("user");
 
     const result = await exportReferralDoctorPDFService(
       getSupabaseAdmin(c.env),
@@ -91,26 +104,26 @@ export const exportReferralDoctorPDF = async (c: AppContext) => {
       query.startDate,
       query.endDate,
     );
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.html, {
       status: 200,
       headers: {
-        "Content-Type":        "text/html; charset=utf-8",
+        "Content-Type": "text/html; charset=utf-8",
         "Content-Disposition": `attachment; filename="${result.data!.filename}"`,
       },
     });
   } catch (err) {
-    console.error("exportReferralDoctorPDF handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportReferralDoctorPDF");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
 export const exportReferralDashboard = async (c: AppContext) => {
   try {
-    const query  = c.req.query();
+    const query = c.req.query();
     const format = query.format || "pdf";
-    const user   = c.get("user");
+    const user = c.get("user");
 
     const result = await exportReferralDashboardService(
       getSupabaseAdmin(c.env),
@@ -119,32 +132,33 @@ export const exportReferralDashboard = async (c: AppContext) => {
       query.startDate,
       query.endDate,
     );
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.content, {
       status: 200,
       headers: {
-        "Content-Type":        result.data!.contentType,
+        "Content-Type": result.data!.contentType,
         "Content-Disposition": `attachment; filename="${result.data!.filename}"`,
       },
     });
   } catch (err) {
-    console.error("exportReferralDashboard handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportReferralDashboard");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
 export const deleteReferralDoctor = async (c: AppContext) => {
   try {
     const doctorId = c.req.param("doctorId");
-    if (!doctorId) return c.json({ error: "doctorId is required" }, 400);
+    if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
 
-    const result = await deleteReferralDoctorService(getSupabaseAdmin(c.env), doctorId);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    const user = c.get("user");
+    const result = await deleteReferralDoctorService(getSupabaseAdmin(c.env), user.id, doctorId);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    console.error("deleteReferralDoctor handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "deleteReferralDoctor");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };

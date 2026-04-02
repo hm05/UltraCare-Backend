@@ -1,7 +1,8 @@
 import type { Context } from "hono";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { AppBindings } from "../types/app";
 import { getSupabaseAdmin } from "../db";
+import { successResponse, errorResponse, STATUS_CODES } from "../utils/response";
+import { captureServiceError } from "../utils/sentry";
 import {
   exportReportHtmlService,
   exportReportMarkdownService,
@@ -14,173 +15,175 @@ import {
 
 type AppContext = Context<AppBindings>;
 
-export const exportReportHtmlHandler = async (c: AppContext) => {
+export const exportReportHtml = async (c: AppContext) => {
   try {
-    const caseId   = c.req.param("caseId");
+    const caseId = c.req.param("caseId");
     const reportId = c.req.param("reportId");
-    if (!caseId || !reportId) return c.json({ error: "caseId and reportId are required" }, 400);
+    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
 
     const result = await exportReportHtmlService(getSupabaseAdmin(c.env), user.id, user.email ?? "", caseId, reportId);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.html, {
       status: 200,
       headers: {
-        "Content-Type":        "text/html; charset=utf-8",
+        "Content-Type": "text/html; charset=utf-8",
         "Content-Disposition": `attachment; filename="${result.data!.filename}"`,
       },
     });
   } catch (err) {
-    console.error("exportReportHtml handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportReportHtml");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
-export const exportReportMarkdownHandler = async (c: AppContext) => {
+export const exportReportMarkdown = async (c: AppContext) => {
   try {
-    const caseId   = c.req.param("caseId");
+    const caseId = c.req.param("caseId");
     const reportId = c.req.param("reportId");
-    if (!caseId || !reportId) return c.json({ error: "caseId and reportId are required" }, 400);
+    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
 
     const result = await exportReportMarkdownService(getSupabaseAdmin(c.env), user.id, user.email ?? "", caseId, reportId);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.md, {
       status: 200,
       headers: {
-        "Content-Type":        "text/markdown; charset=utf-8",
+        "Content-Type": "text/markdown; charset=utf-8",
         "Content-Disposition": `attachment; filename="${result.data!.filename}"`,
       },
     });
   } catch (err) {
-    console.error("exportReportMarkdown handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "exportReportMarkdown");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
-export const emailReportHandler = async (c: AppContext) => {
+export const emailReport = async (c: AppContext) => {
   try {
-    const caseId   = c.req.param("caseId");
+    const caseId = c.req.param("caseId");
     const reportId = c.req.param("reportId");
-    if (!caseId || !reportId) return c.json({ error: "caseId and reportId are required" }, 400);
+    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
 
-    const json    = await c.req.json().catch(() => ({}));
+    const json = await c.req.json().catch(() => ({}));
     const toEmail = json.email;
-    if (!toEmail || typeof toEmail !== "string") return c.json({ error: "Destination email is required" }, 400);
+    if (!toEmail || typeof toEmail !== "string") return errorResponse(c, "Destination email is required", "Destination email is required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
 
     try {
       const result = await emailReportService(getSupabaseAdmin(c.env), c.env, user.id, user.email ?? "", caseId, reportId, toEmail);
-      if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+      if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-      return c.json(result.data);
+      return successResponse(c, result.data, "Success", STATUS_CODES.OK);
     } catch (err: any) {
-      console.error("Failed to send email:", err);
-      return c.json({ error: "Failed to send email", details: err.message }, 500);
+      captureServiceError(err, "emailReport");
+      return errorResponse(c, err.message, "Failed to send email", STATUS_CODES.INTERNAL_SERVER_ERROR);
     }
   } catch (err) {
-    console.error("emailReport handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "emailReport");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
 export const printPatientReport = async (c: AppContext) => {
   try {
-    const caseId   = c.req.param("caseId");
+    const caseId = c.req.param("caseId");
     const reportId = c.req.param("reportId");
-    if (!caseId || !reportId) return c.json({ error: "caseId and reportId are required" }, 400);
+    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
 
     const result = await printPatientReportService(getSupabaseAdmin(c.env), user.id, user.email ?? "", caseId, reportId);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.html, {
       status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (err) {
-    console.error("printPatientReport handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "printPatientReport");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
 export const updateReportImage = async (c: AppContext) => {
   try {
-    const caseId   = c.req.param("caseId");
+    const caseId = c.req.param("caseId");
     const reportId = c.req.param("reportId");
-    if (!caseId || !reportId) return c.json({ error: "caseId and reportId are required" }, 400);
+    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
 
-    const json     = await c.req.json().catch(() => ({}));
+    const json = await c.req.json().catch(() => ({}));
     const imageUrl = json.imageUrl;
-    if (!imageUrl || typeof imageUrl !== "string") return c.json({ error: "imageUrl is required" }, 400);
+    if (!imageUrl || typeof imageUrl !== "string") return errorResponse(c, "imageUrl is required", "imageUrl is required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
 
     const result = await updateReportImageService(getSupabaseAdmin(c.env), user.id, caseId, reportId, imageUrl);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    console.error("updateReportImage handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "updateReportImage");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
 export const updateReportDescription = async (c: AppContext) => {
   try {
-    const caseId   = c.req.param("caseId");
+    const caseId = c.req.param("caseId");
     const reportId = c.req.param("reportId");
-    if (!caseId || !reportId) return c.json({ error: "caseId and reportId are required" }, 400);
+    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
 
-    const json        = await c.req.json().catch(() => ({}));
+    const json = await c.req.json().catch(() => ({}));
     const description = json.description;
-    if (!description || typeof description !== "string") return c.json({ error: "description is required" }, 400);
+    if (!description || typeof description !== "string") return errorResponse(c, "description is required", "description is required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
 
     const result = await updateReportDescriptionService(getSupabaseAdmin(c.env), user.id, caseId, reportId, description);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-    return c.json(result.data);
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    console.error("updateReportDescription handler error:", err);
-    return c.json({ error: "Internal Server Error" }, 500);
+    captureServiceError(err, "updateReportDescription");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
-export const exportFormFHandler = async (c: AppContext) => {
-  console.log("Form F handler called with caseId:", c.req.param("caseId"));
+export const exportFormF = async (c: AppContext) => {
+  if (process.env.NODE_ENV !== "production" && (c.env as any)?.ENVIRONMENT !== "production") {
+    console.debug("[Form F Handler]", "Export requested");
+  }
 
   try {
     const caseId = c.req.param("caseId");
     if (!caseId) {
-      console.log("Form F error: caseId is required");
-      return c.json({ error: "caseId is required" }, 400);
+      if (process.env.NODE_ENV !== "production" && (c.env as any)?.ENVIRONMENT !== "production") {
+        console.debug("[Form F Handler]", "Missing caseId parameter");
+      }
+      return errorResponse(c, "caseId is required", "caseId is required", STATUS_CODES.BAD_REQUEST);
     }
 
-    console.log("Form F: Processing case", caseId);
+    if (process.env.NODE_ENV !== "production" && (c.env as any)?.ENVIRONMENT !== "production") {
+      console.debug("[Form F Handler]", "Processing export request");
+    }
 
     const user = c.get("user");
-    console.log("Form F: User ID", user?.id);
 
     const result = await exportFormFService(getSupabaseAdmin(c.env), user.id, caseId);
-    if (result.error) return c.json({ error: result.error }, (result.status ?? 500) as ContentfulStatusCode);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.html, {
       status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
   } catch (err) {
-    console.error("exportFormFHandler error:", err);
-    return c.json({
-      error:   "Internal Server Error",
-      details: err instanceof Error ? err.message : String(err),
-    }, 500);
+    captureServiceError(err, "exportFormF");
+    return errorResponse(c, err instanceof Error ? err.message : String(err), "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };

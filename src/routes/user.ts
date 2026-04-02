@@ -3,9 +3,9 @@ import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
 
 import {
-  getProfileHandler,
-  createProfileHandler,
-  profilePictureHandler,
+  getProfile,
+  createProfile,
+  profilePicture,
 } from "../controllers/userController";
 
 const userRoutes = new Hono<AppBindings>();
@@ -17,17 +17,17 @@ userRoutes.use(
 
 userRoutes.get(
   "/",
-  getProfileHandler
+  getProfile
 );
 
 userRoutes.put(
   "/",
-  createProfileHandler
+  createProfile
 );
 
 userRoutes.post(
   "/picture",
-  profilePictureHandler
+  profilePicture
 );
 
 export default userRoutes;

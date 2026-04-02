@@ -92,9 +92,7 @@ export async function generateCollectionExcel(data: {
 
     // Auto-fit columns
     worksheet.columns.forEach((column) => {
-        if (column) {
-            column.width = 15;
-        }
+        column.width = 15;
     });
 
     return (await workbook.xlsx.writeBuffer()) as any;
@@ -155,9 +153,7 @@ export async function generateReferralDashboardExcel(data: Array<{
 
     // Auto-fit columns
     worksheet.columns.forEach((column) => {
-        if (column) {
-            column.width = 18;
-        }
+        column.width = 18;
     });
 
     return (await workbook.xlsx.writeBuffer()) as any;
@@ -220,9 +216,7 @@ export async function generateReferralDoctorExcel(data: {
 
     // Auto-fit columns
     worksheet.columns.forEach((column) => {
-        if (column) {
-            column.width = 20;
-        }
+        column.width = 20;
     });
 
     return (await workbook.xlsx.writeBuffer()) as any;

@@ -81,10 +81,10 @@ export function generateFormFHTML(data: FormFData): string {
   // These coordinates need to be adjusted based on actual Form F image
   const overlays: TextOverlay[] = [
     // Section A - Line 1: Organization Name
-    { text: data.organizationName, x: 350, y: 145, fontSize: 11 },
+    { text: data.organizationName, x: 350, y: 145 },
     
     // Section A - Line 2: Registration Number
-    { text: data.registrationNumber, x: 250, y: 170, fontSize: 11 },
+    { text: data.registrationNumber, x: 250, y: 170, fontSize: 11, color: "#000" },
     
     // Section A - Line 3: Patient Name
     { text: data.patientName, x: 220, y: 195, fontSize: 11 },
@@ -357,7 +357,7 @@ function shouldFill(config: FormFConfig | undefined, key: keyof FormFConfig): bo
  * Generate Form F HTML with signed URL for form image.
  * formFConfig controls which organisation/doctor fields are auto-filled; patient/case fields are always filled.
  */
-function generateFormFHTMLWithSignedUrl(
+export function generateFormFHTMLWithSignedUrl(
   data: FormFData,
   formImageSignedUrl: string,
   formFConfig?: FormFConfig
@@ -371,10 +371,10 @@ function generateFormFHTMLWithSignedUrl(
     // Section A - 1. Name & Complete address of the Genetic Clinic/Ultrasound Clinic/Imaging Centre
     ...(fillOrg ? [{ text: data.organizationFullLine, x: 130, y: 150, fontSize: 10, maxWidth: 380 }] : []),
     // Section A - 2. Registration No.
-    ...(fillRegNo ? [{ text: data.registrationNumber, x: 145, y: 205, fontSize: 11 }] : []),
+    ...(fillRegNo ? [{ text: data.registrationNumber, x: 145, y: 205 }] : []),
 
     // Section A - 3. Patient's Name
-    { text: data.patientName, x: 135, y: 228, fontSize: 11, maxWidth: 260 },
+    { text: data.patientName, x: 135, y: 228, fontSize: 11, maxWidth: 260, color: "#000" },
     // Section A - 4. Total No of living Children
     {
       text: `${data.numberOfBoys ?? "___"} Sons, ${data.numberOfGirls ?? "___"} Daughters`,

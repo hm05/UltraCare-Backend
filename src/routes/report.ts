@@ -3,15 +3,15 @@ import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
 import { doctorOnly } from "../middleware/role";
 import {
-  listReportsHandler,
-  getReportHandler,
-  createReportHandlerNew,
-  updateReportHandler,
-  updateReportStatusHandler,
-  addReportImageHandler,
-  updateReportImageHandler,
-  deleteReportImageHandler,
-  reorderReportImagesHandler,
+  listReports,
+  getReport,
+  createReport,
+  updateReport,
+  updateReportStatus,
+  addReportImage,
+  updateReportImage,
+  deleteReportImage,
+  reorderReportImages,
 } from "../controllers/reportController";
 
 const reportRoutes = new Hono<AppBindings>();
@@ -29,7 +29,7 @@ reportRoutes.use("/*", authMiddleware);
  */
 reportRoutes.get(
   "/:caseId", 
-  listReportsHandler
+  listReports
 );
 
 /**
@@ -39,7 +39,7 @@ reportRoutes.get(
 reportRoutes.post(
   "/:caseId", 
   doctorOnly, 
-  createReportHandlerNew
+  createReport
 );
 
 /**
@@ -48,7 +48,7 @@ reportRoutes.post(
  */
 reportRoutes.get(
   "/:caseId/:reportId",
-  getReportHandler
+  getReport
 );
 
 /**
@@ -58,7 +58,7 @@ reportRoutes.get(
 reportRoutes.put(
   "/:caseId/:reportId", 
   doctorOnly, 
-  updateReportHandler
+  updateReport
 );
 
 /**
@@ -68,7 +68,7 @@ reportRoutes.put(
 reportRoutes.patch(
   "/:caseId/:reportId/status",
   doctorOnly,
-  updateReportStatusHandler
+  updateReportStatus
 );
 
 /**
@@ -78,7 +78,7 @@ reportRoutes.patch(
 reportRoutes.post(
   "/:caseId/:reportId/images",
   doctorOnly,
-  addReportImageHandler
+  addReportImage
 );
 
 /**
@@ -88,7 +88,7 @@ reportRoutes.post(
 reportRoutes.put(
   "/:caseId/:reportId/images",
   doctorOnly,
-  updateReportImageHandler
+  updateReportImage
 );
 
 /**
@@ -98,7 +98,7 @@ reportRoutes.put(
 reportRoutes.delete(
   "/:caseId/:reportId/images",
   doctorOnly,
-  deleteReportImageHandler
+  deleteReportImage
 );
 
 /**
@@ -108,7 +108,7 @@ reportRoutes.delete(
 reportRoutes.post(
   "/:caseId/:reportId/images/reorder",
   doctorOnly,
-  reorderReportImagesHandler
+  reorderReportImages
 );
 
 export default reportRoutes;

@@ -29,3 +29,6 @@ docs/*
 
 *.pem
 *.sql
+
+# Jest Coverage
+coverage/

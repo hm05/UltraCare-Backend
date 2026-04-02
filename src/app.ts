@@ -5,6 +5,7 @@ import { secureHeaders } from "hono/secure-headers";
 import type { AppBindings } from "./types/app";
 import apiRoutes from "./routes";
 import { requestId, auditLog } from "./middleware/audit";
+import { configureGeneralBodyLimit } from "./middleware/bodyLimitConfig";
 import * as Sentry from "@sentry/cloudflare";
 
 const app = new Hono<AppBindings>();
@@ -47,22 +48,32 @@ app.use("/api/*", cors({
   maxAge: 86400,
 }));
 
+// ─── Request Body Size Limits ──────────────────────────────────────────────
+configureGeneralBodyLimit(app);
+
 // ─── All API Routes ────────────────────────────────────────────────────────
 app.route("/api", apiRoutes);
 
+// ─── Global Error Handler ──────────────────────────────────────────────────
+// INTENTIONAL EXCEPTION to the "use captureServiceError" rule.
+// This is the app-level catch-all (app.onError) for uncategorized/unhandled errors.
+// There is no service tag to pass, so direct Sentry.captureException is correct here.
+// The paired console.error provides local operational context (path/method) for Cloudflare Logs.
+// Do NOT refactor this to use captureServiceError — there is no meaningful service name.
 app.onError((err, c) => {
+  const isProd = c.env?.ENVIRONMENT === "production";
+
   console.error("[UltraCare Error]", {
     path: c.req.path,
     method: c.req.method,
     error: err.message,
-    stack: err.stack,
+    ...(isProd ? {} : { stack: err.stack }),
   });
 
-  // Send to Sentry for error tracking
   Sentry.captureException(err);
 
   return c.json(
-    { error: "An unexpected error occurred. Please try again." },
+    { success: false, message: "An unexpected error occurred.", error: "Internal Server Error" },
     500,
   );
 });

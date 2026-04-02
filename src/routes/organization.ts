@@ -3,17 +3,17 @@ import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
 import { doctorOnly } from "../middleware/role";
 import {
-  getOrganizationInfoHandler,
-  updateOrganizationInfoHandler,
-  getPricingHandler,
-  updatePricingHandler,
-  getOrganizationDashboardHandler,
-  getReportTemplatesHandler,
-  upsertReportTemplateHandler,
-  listStaffHandler,
-  createStaffHandler,
-  deleteStaffHandler,
-  organizationSetupHandler,
+  getOrganizationInfo,
+  updateOrganizationInfo,
+  getPricing,
+  updatePricing,
+  getOrganizationDashboard,
+  getReportTemplates,
+  upsertReportTemplate,
+  listStaff,
+  createStaff,
+  deleteStaff,
+  organizationSetup,
 } from "../controllers/organizationController";
 
 const organizationRoutes = new Hono<AppBindings>();
@@ -27,70 +27,71 @@ organizationRoutes.use(
 
 organizationRoutes.post(
   "/setup",
-  organizationSetupHandler
+  doctorOnly,
+  organizationSetup
 )
 
 // Organization info
 organizationRoutes.get(
   "/info",
   doctorOnly,
-  getOrganizationInfoHandler
+  getOrganizationInfo
 );
 
 organizationRoutes.put(
   "/info",
   doctorOnly,
-  updateOrganizationInfoHandler,
+  updateOrganizationInfo,
 );
 
 // Organization dashboard
 organizationRoutes.get(
   "/dashboard",
   doctorOnly,
-  getOrganizationDashboardHandler,
+  getOrganizationDashboard,
 );
 
 // Pricing settings
 organizationRoutes.get(
   "/settings/pricing",
   doctorOnly,
-  getPricingHandler,
+  getPricing,
 );
 organizationRoutes.put(
   "/settings/pricing",
   doctorOnly,
-  updatePricingHandler,
+  updatePricing,
 );
 
 // Report templates
 organizationRoutes.get(
   "/templates",
-  getReportTemplatesHandler,
+  getReportTemplates,
 );
 
 organizationRoutes.put(
   "/templates/:reportType",
   doctorOnly,
-  upsertReportTemplateHandler,
+  upsertReportTemplate,
 );
 
 // Staff management
 organizationRoutes.get(
   "/staff",
   doctorOnly,
-  listStaffHandler,
+  listStaff,
 );
 
 organizationRoutes.post(
   "/staff",
   doctorOnly,
-  createStaffHandler
+  createStaff
 )
 
 organizationRoutes.delete(
   "/staff/:staffId",
   doctorOnly,
-  deleteStaffHandler,
+  deleteStaff,
 );
 
 export default organizationRoutes;
