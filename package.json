@@ -4,6 +4,7 @@
   "description": "",
   "main": "dist/server.js",
   "scripts": {
+    "preinstall": "npm cache clean --force",
     "dev": "npx wrangler dev --port 8000",
     "build": "tsc",
     "start": "npx wrangler dev --port 8000",
