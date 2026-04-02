@@ -105,6 +105,13 @@ describe("uploadController", () => {
     expect(res.status).toBe(200);
   });
 
+  it("getSignedUrl returns 400 when filename is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue(undefined);
+    const res = await getSignedUrl(ctx);
+    expect(res.status).toBe(400);
+  });
+
   it("getSignedUrl returns service error status", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("file.pdf");
@@ -135,6 +142,13 @@ describe("uploadController", () => {
     (uploadService.deleteReportFileService as jest.Mock).mockResolvedValue({ data: {} });
     const res = await deleteReportFile(ctx);
     expect(res.status).toBe(200);
+  });
+
+  it("deleteReportFile returns 400 when filename is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue(undefined);
+    const res = await deleteReportFile(ctx);
+    expect(res.status).toBe(400);
   });
 
   it("deleteReportFile returns service error status", async () => {

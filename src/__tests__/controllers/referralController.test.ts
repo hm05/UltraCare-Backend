@@ -106,6 +106,14 @@ describe("referralController", () => {
     expect(res.status).toBe(400);
   });
 
+  it("getReferralReport returns 400 if doctorId is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue(undefined);
+    ctx.req.query.mockReturnValue({ startDate: "2024-01-01", endDate: "2024-01-31" });
+    const res = await getReferralReport(ctx);
+    expect(res.status).toBe(400);
+  });
+
   it("exportReferralDoctorPDF returns file response", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("doc-1");
@@ -122,6 +130,14 @@ describe("referralController", () => {
     (referralService.exportReferralDoctorPDFService as jest.Mock).mockResolvedValue({ error: "failed", status: 500 });
     const res = await exportReferralDoctorPDF(ctx);
     expect(res.status).toBe(500);
+  });
+
+  it("exportReferralDoctorPDF returns 400 if doctorId is missing", async () => {
+    const ctx = makeCtx() as any;
+    ctx.req.param.mockReturnValue(undefined);
+    ctx.req.query.mockReturnValue({});
+    const res = await exportReferralDoctorPDF(ctx);
+    expect(res.status).toBe(400);
   });
 
   it("exportReferralDashboard returns file response", async () => {
