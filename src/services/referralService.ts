@@ -375,10 +375,10 @@ export const exportReferralDashboardService = async (
           .select("amount", { count: "exact" })
           .eq("organization_id", profile.organization_id)
           .eq("referred_by", doctor.doctor_name);
-// Use IST (+05:30) for date range filtering to match dashboard and collection reports
+
+        // Use IST (+05:30) for date range filtering to match dashboard and collection reports
         if (startDate) casesQuery = casesQuery.gte("created_at", `${startDate}T00:00:00.000+05:30`);
-        if (endDate)   casesQuery = casesQuery.lte("created_at", `${endDate}T23:59:59.999+05:300Z`);
-        if (endDate)   casesQuery = casesQuery.lte("created_at", `${endDate}T23:59:59.999Z`);
+        if (endDate)   casesQuery = casesQuery.lte("created_at", `${endDate}T23:59:59.999+05:30`);
 
         const { data: cases, count } = await casesQuery;
 
