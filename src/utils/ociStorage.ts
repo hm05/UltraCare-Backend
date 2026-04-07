@@ -104,12 +104,12 @@ function buildSigningString(
 }
 
 /** Generate SHA256 hash using Web Crypto API */
-async function sha256Hash(data: Uint8Array): Promise<string> {
-    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+async function sha256Hash(data: Uint8Array, hashAlgorithm: string): Promise<string> {
+    const hashBuffer = await crypto.subtle.digest(hashAlgorithm, data);
     return arrayBufferToBase64(hashBuffer);
 }
 
-/** RSA-SHA256 signing using Web Crypto API */
+/** RSA signing using Web Crypto API */
 async function signRequest(
     config: OciConfig,
     method: string,
@@ -118,8 +118,10 @@ async function signRequest(
     dateStr: string,
     extraHeaders: Record<string, string>,
     env: Record<string, string>,
+    signingAlgorithm: string,
+    hashAlgorithm: string,
 ): Promise<string> {
-    const { signingString, headerNames } = buildSigningString(
+    const { signingString } = buildSigningString(
         method,
         requestTarget,
         host,
@@ -133,17 +135,25 @@ async function signRequest(
         throw new Error('OCI_PRIVATE_KEY environment variable is not set');
     }
 
+    if (!signingAlgorithm) {
+        throw new Error('OCI_SIGNING_ALGORITHM environment variable is not set');
+    }
+    if (!hashAlgorithm) {
+        throw new Error('OCI_HASH_ALGORITHM environment variable is not set');
+    }
+
     try {
         // Convert PEM to ArrayBuffer
         const privateKeyDer = pemToArrayBuffer(privateKeyPem);
-        
-        // Import the private key for RSA-PKCS1-v1_5 signing
+
+        // Import the private key using the configured signing algorithm.
+        // Web Crypto API uses 'RSASSA-PKCS1-v1_5'; the OCI header label is 'RSA-SHA256'.
         const privateKey = await crypto.subtle.importKey(
             'pkcs8',
             privateKeyDer,
             {
-                name: 'RSA-PKCS1-v1_5',
-                hash: 'SHA-256',
+                name: signingAlgorithm,
+                hash: hashAlgorithm,
             },
             false,
             ['sign']
@@ -151,7 +161,7 @@ async function signRequest(
         
         // Sign the string
         const signature = await crypto.subtle.sign(
-            'RSA-PKCS1-v1_5',
+            signingAlgorithm,
             privateKey,
             new TextEncoder().encode(signingString)
         );
@@ -159,6 +169,7 @@ async function signRequest(
         // Convert signature to base64
         return arrayBufferToBase64(signature);
     } catch (error: any) {
+        console.error('[OCI] signRequest failed:', error);
         captureServiceError(error, "signRequest", { step: "rsaSigning" });
         throw new Error(`Failed to sign OCI request: ${error.message}`);
     }
@@ -175,16 +186,26 @@ async function ociRequest(
     const host = objectStorageHost(config.region);
     const dateStr = new Date().toUTCString();
 
+    // Read algorithm configuration from environment
+    const signingAlgorithm = env.OCI_SIGNING_ALGORITHM;
+    const hashAlgorithm = env.OCI_HASH_ALGORITHM;
+    // The Authorization header label (e.g. "RSA-SHA256") may differ from the
+    // Web Crypto API name (e.g. "RSASSA-PKCS1-v1_5"), so it is stored separately.
+    const authAlgorithmLabel = env.OCI_AUTH_ALGORITHM_LABEL;
+
     const extraHeaders: Record<string, string> = {};
     if (body && contentType) {
         extraHeaders["content-type"] = contentType;
         extraHeaders["content-length"] = String(body.length);
-        // Generate proper SHA256 hash
-        const sha256 = await sha256Hash(body);
+        // Generate proper hash using configured algorithm
+        const sha256 = await sha256Hash(body, hashAlgorithm);
         extraHeaders["x-content-sha256"] = sha256;
     }
 
-    const signature = await signRequest(config, method, pathAndQuery, host, dateStr, extraHeaders, env);
+    const signature = await signRequest(
+        config, method, pathAndQuery, host, dateStr,
+        extraHeaders, env, signingAlgorithm, hashAlgorithm,
+    );
 
     // Construct the keyId: tenancyId/userId/fingerprint
     const keyId = `${config.tenancyId}/${config.userId}/${config.fingerprint}`;
@@ -192,7 +213,7 @@ async function ociRequest(
     const headers: Record<string, string> = {
         host,
         date: dateStr,
-        authorization: `Signature version="1",keyId="${keyId}",algorithm="RSA-SHA256",headers="${buildSigningString(method, pathAndQuery, host, dateStr, extraHeaders).headerNames}",signature="${signature}"`,
+        authorization: `Signature version="1",keyId="${keyId}",algorithm="${authAlgorithmLabel}",headers="${buildSigningString(method, pathAndQuery, host, dateStr, extraHeaders).headerNames}",signature="${signature}"`,
         ...extraHeaders,
     };
 
@@ -218,6 +239,7 @@ export async function uploadToOCI(
 
     if (!resp.ok) {
         const text = await resp.text();
+        console.error(`[OCI] uploadToOCI failed ${resp.status}:`, text);
         throw new Error(`OCI upload failed: ${resp.status} ${text}`);
     }
 
@@ -246,11 +268,16 @@ export async function generatePresignedUrl(
     expiresInMinutes: number = 60,
     env: Record<string, string>,
 ): Promise<string> {
+    if (!objectName) {
+        throw new Error('objectName must be a non-empty string — cannot create an ObjectRead PAR without a specific object path');
+    }
+
     // Create a Pre-Authenticated Request (PAR)
     const parPath = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/p/`;
     
     const parBody = {
-        name: objectName,
+        name: `par-${Date.now()}`,   // human-readable label for the PAR
+        objectName,                   // the object to grant access to (required for ObjectRead)
         accessType: "ObjectRead",
         timeExpires: new Date(Date.now() + expiresInMinutes * 60 * 1000).toISOString(),
     };
@@ -268,11 +295,14 @@ export async function generatePresignedUrl(
 
     if (!resp.ok) {
         const text = await resp.text();
+        console.error(`[OCI] PAR creation failed ${resp.status}:`, text);
         throw new Error(`OCI PAR creation failed: ${resp.status} ${text}`);
     }
 
     const data: any = await resp.json();
-    return data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath}`;
+    const ociHost = `https://objectstorage.${config.region}.oraclecloud.com`;
+    const accessPath = data.accessUri || data.fullPath || '';
+    return accessPath.startsWith('http') ? accessPath : `${ociHost}${accessPath}`;
 }
 
 export async function listOCIObjects(
@@ -313,7 +343,8 @@ export async function generatePresignedUrlForUpload(
     const parPath = `/n/${encodeURIComponent(config.namespace)}/b/${encodeURIComponent(config.bucketName)}/p/`;
     
     const parBody = {
-        name: objectName,
+        name: `par-${Date.now()}`,   // human-readable label for the PAR
+        objectName,                   // the object to grant write access to (required for ObjectWrite)
         accessType: "ObjectWrite",
         timeExpires: new Date(Date.now() + expiresInMinutes * 60 * 1000).toISOString(),
     };
@@ -335,9 +366,12 @@ export async function generatePresignedUrlForUpload(
     }
 
     const data: any = await resp.json();
-    
+    const ociHost = `https://objectstorage.${config.region}.oraclecloud.com`;
+    const accessPath = data.accessUri || data.fullPath || '';
+    const url = accessPath.startsWith('http') ? accessPath : `${ociHost}${accessPath}`;
+
     return {
-        url: data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath}`,
+        url,
         fields: {
             'Content-Type': contentType,
         },

@@ -60,19 +60,23 @@ export function uppercase(text: string): string {
     return text ? text.toUpperCase() : "";
 }
 
+// Null-safe HTML escaper used across all templates.
+// report.content, r.content, doc.notes etc. are nullable DB columns —
+// calling .replace() on null throws "Cannot read properties of null".
+function escapeHtml(text: string | null | undefined): string {
+    if (text == null) return '';
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 /**
  * Generate collection report HTML
  */
 function generateCollectionReportHtml(data: any): string {
-    const escapeHtml = (text: string) => {
-        return text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    };
-
     const { dateRange, totalCollection, serviceBreakdown, paymentBreakdown, cases } = data;
 
     return `<!DOCTYPE html>
@@ -257,15 +261,6 @@ function generateCollectionReportModifiedHtml(data: any): string {
  * Generate referral doctor report HTML (stub implementation)
  */
 function generateReferralDoctorReportHtml(data: any): string {
-    const escapeHtml = (text: string) => {
-        return text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    };
-
     const { doctorName, hospitalName, designation, referralPercentage, dateRange, patients = [], totalAmount, referralAmount } = data;
 
     return `<!DOCTYPE html>
@@ -359,15 +354,6 @@ function generateReferralDoctorReportHtml(data: any): string {
  * Generate referral dashboard HTML (stub implementation)
  */
 function generateReferralDashboardHtml(data: any): string {
-    const escapeHtml = (text: string) => {
-        return text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    };
-
     const { doctors = [], dateRange, totals } = data;
 
     return `<!DOCTYPE html>
@@ -446,15 +432,6 @@ function generateReferralDashboardHtml(data: any): string {
  * Generate patient report print HTML
  */
 function generatePatientReportPrintHtml(data: any): string {
-    const escapeHtml = (text: string) => {
-        return text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
-    };
-
     const { patient, case: caseData, report, allReports, documents, doctor, organizationName, generatedAt } = data;
 
     return `<!DOCTYPE html>

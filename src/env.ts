@@ -19,6 +19,9 @@ export interface Env {
     OCI_NAMESPACE: string;
     OCI_BUCKET_NAME: string;
     OCI_PRIVATE_KEY: string;
+    OCI_SIGNING_ALGORITHM: string;
+    OCI_HASH_ALGORITHM: string;
+    OCI_AUTH_ALGORITHM_LABEL: string;
 
     // ─── Rate Limiting (Cloudflare KV) ────────────────────────────────────
     // Bind a KV namespace called RATE_LIMIT_KV in wrangler.toml

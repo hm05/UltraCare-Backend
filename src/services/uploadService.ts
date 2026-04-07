@@ -137,6 +137,10 @@ export const getSignedUrlService = async (
       return { error: "Unauthorized", status: 401 };
     }
 
+    if (!objectName) {
+      return { error: "Object name is required", status: 400 };
+    }
+
     const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
     const url       = await generatePresignedUrl(ociConfig, objectName, 3600, env as unknown as Record<string, string>);
 
@@ -239,6 +243,9 @@ export const getSignedUrlHandlerService = async (
     }
 
     const objectName = decodeURIComponent(urlParts[1]);
+    if (!objectName) {
+      return { error: "Could not extract object name from URL — ensure the URL includes the full object path after /o/", status: 400 };
+    }
 
     let bucketName: string;
     if (fileUrl.includes("/b/UltraCare-assets/")) {
@@ -256,6 +263,7 @@ export const getSignedUrlHandlerService = async (
 
     return { data: { signedUrl } };
   } catch (err) {
+    console.error('[uploadService] getSignedUrlHandlerService error:', err);
     captureServiceError(err, "getSignedUrlHandlerService");
     return { error: "An unexpected error occurred while generating signed URL", status: 500 };
   }

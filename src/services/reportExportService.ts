@@ -15,7 +15,10 @@ export interface ServiceResult<T> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 function generateHtmlTemplate(context: any): string {
-  const escapeHtml = (text: string) => {
+  // Null-safe: report content and description are nullable in the DB.
+  // Passing null to .replace() throws "Cannot read properties of null".
+  const escapeHtml = (text: string | null | undefined): string => {
+    if (text == null) return '';
     return text
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -125,7 +128,10 @@ function generateHtmlTemplate(context: any): string {
 }
 
 function generateMarkdownTemplate(context: any): string {
-  const escapeMd = (text: string) => text.replace(/[\\`*_{}[\]()#+\-.!|]/g, '\\$&');
+  const escapeMd = (text: string | null | undefined): string => {
+    if (text == null) return '';
+    return text.replace(/[\\`*_{}[\]()#+\-.!|]/g, '\\$&');
+  };
   
   return `# Diagnostic Report - ${escapeMd(context.patient.name)}
 Generated: ${escapeMd(context.generatedAt)}
