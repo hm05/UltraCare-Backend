@@ -3,6 +3,9 @@ import { getCurrentFinancialYear } from "../utils/financialYear";
 import { generateHtml } from "../utils/pdfExport";
 import { generateCollectionExcel } from "../utils/excelExport";
 import { captureServiceError } from "../utils/sentry";
+import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { cases as casesSchema, profiles } from "../db/schema";
+import { eq, and, sql } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -37,6 +40,36 @@ async function fetchCollectionData(
   startDate: string,
   endDate: string,
 ) {
+  const env = (supabase as any).env;
+  if (isDrizzleEnabled(env)) {
+    const db = getDrizzle(env);
+    const start = new Date(`${startDate}T00:00:00.000+05:30`);
+    const end   = new Date(`${endDate}T23:59:59.999+05:30`);
+
+    const data = await db.query.cases.findMany({
+      where: and(
+        eq(casesSchema.organizationId, organizationId),
+        eq(casesSchema.isDeleted, false),
+        sql`${casesSchema.createdAt} >= ${start}`,
+        sql`${casesSchema.createdAt} <= ${end}`
+      ),
+      with: {
+        patient: { columns: { name: true } }
+      },
+      orderBy: [sql`${casesSchema.createdAt} DESC`]
+    });
+
+    return data.map((c: any) => ({
+      id: c.id,
+      case_number: c.caseNumber,
+      service_type: c.serviceType,
+      amount: c.amount,
+      payment_mode: c.paymentMode,
+      created_at: c.createdAt,
+      patient: c.patient
+    }));
+  }
+
   const { data: cases, error } = await supabase
     .from("cases")
     .select(`
@@ -69,7 +102,7 @@ function processCollectionData(cases: any[]): CollectionSummary {
   let onlineTotal = 0;
   const serviceBreakdown: Record<string, { count: number; totalAmount: number }> = {};
 
-  cases.forEach((caseItem) => {
+  cases.forEach((caseItem: any) => {
     const amount = Number(caseItem.amount || 0);
     const serviceType = caseItem.service_type;
     const paymentMode = caseItem.payment_mode;
@@ -93,7 +126,7 @@ function processCollectionData(cases: any[]): CollectionSummary {
 }
 
 function buildExportData(cases: any[], summary: CollectionSummary) {
-  const serviceArr = Object.entries(summary.serviceBreakdown).map(([serviceType, d]) => ({
+  const serviceArr = Object.entries(summary.serviceBreakdown).map(([serviceType, d]: [string, any]) => ({
     serviceType,
     count: d.count,
     amount: d.totalAmount,
@@ -107,7 +140,7 @@ function buildExportData(cases: any[], summary: CollectionSummary) {
     paymentMap[mode].count += 1;
     paymentMap[mode].amount += amt;
   });
-  const paymentArr = Object.entries(paymentMap).map(([paymentMode, d]) => ({
+  const paymentArr = Object.entries(paymentMap).map(([paymentMode, d]: [string, any]) => ({
     paymentMode,
     count: d.count,
     amount: d.amount,
@@ -152,7 +185,7 @@ function buildMarkdown(
   md += `\n## Payment Mode Breakdown\n\n`;
   md += `| Payment Mode | Count | Amount |\n`;
   md += `|--------------|-------|--------|\n`;
-  paymentArr.forEach((item) => {
+  paymentArr.forEach((item: any) => {
     md += `| ${item.paymentMode.toUpperCase()} | ${item.count} | ₹${item.amount.toFixed(2)} |\n`;
   });
 
@@ -160,7 +193,7 @@ function buildMarkdown(
     md += `\n## Detailed Case List\n\n`;
     md += `| Case Number | Date | Patient Name | Service | Payment Mode | Amount |\n`;
     md += `|-------------|------|--------------|---------|--------------|--------|\n`;
-    casesData.forEach((c) => {
+    casesData.forEach((c: any) => {
       const date = new Date(c.date).toLocaleDateString("en-IN");
       md += `| ${c.caseNumber} | ${date} | ${c.patientName} | ${c.serviceType.toUpperCase()} | ${c.paymentMode.toUpperCase()} | ₹${c.amount.toFixed(2)} |\n`;
     });
@@ -180,6 +213,53 @@ export const getCollectionInformationService = async (
   endDateParam?: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profileData = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profileData?.organizationId) {
+        return { error: "Unable to resolve organization", status: 500 };
+      }
+
+      const fy = getCurrentFinancialYear();
+      const startDate = startDateParam || fy.startDate;
+      const endDate = endDateParam || fy.endDate;
+
+      const cases = await fetchCollectionData(supabase, profileData.organizationId, startDate, endDate);
+      const summary = processCollectionData(cases);
+
+      const casesData = cases.map((caseItem: any) => ({
+        id: caseItem.id,
+        case_number: caseItem.case_number || "—",
+        patient_name: caseItem.patient?.name || "Unknown",
+        service_type: caseItem.service_type,
+        payment_mode: caseItem.payment_mode,
+        amount: caseItem.amount || 0,
+        created_at: caseItem.created_at,
+      }));
+
+      return {
+        data: {
+          dateRange: {
+            startDate,
+            endDate,
+            label: !startDateParam && !endDateParam ? fy.label : undefined,
+          },
+          totalCollection: summary.totalCollection,
+          totalAmount: summary.totalCollection,
+          cashTotal: summary.cashTotal,
+          onlineTotal: summary.onlineTotal,
+          totalCases: cases.length,
+          serviceBreakdown: summary.serviceBreakdown,
+          cases: casesData,
+        },
+      };
+    }
+
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("organization_id")
@@ -236,6 +316,43 @@ export const exportCollectionPDFService = async (
   endDateParam?: string,
 ): Promise<ServiceResult<ExportPayload>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profileData = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profileData?.organizationId) {
+        return { error: "Unable to resolve organization", status: 500 };
+      }
+
+      const fy = getCurrentFinancialYear();
+      const startDate = startDateParam || fy.startDate;
+      const endDate = endDateParam || fy.endDate;
+
+      const cases = await fetchCollectionData(supabase, profileData.organizationId, startDate, endDate);
+      const summary = processCollectionData(cases);
+      const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
+
+      const html = generateHtml("collection-report.hbs", {
+        dateRange: { startDate, endDate },
+        totalCollection: summary.totalCollection,
+        serviceBreakdown: serviceArr,
+        paymentBreakdown: paymentArr,
+        cases: casesData,
+      });
+
+      return {
+        data: {
+          content: html,
+          contentType: "text/html; charset=utf-8",
+          filename: "collection-report.html",
+        },
+      };
+    }
+
     const { data: profile } = await supabase
       .from("profiles")
       .select("organization_id")
@@ -282,6 +399,43 @@ export const exportCollectionExcelService = async (
   endDateParam?: string,
 ): Promise<ServiceResult<ExportPayload>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profileData = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profileData?.organizationId) {
+        return { error: "Unable to resolve organization", status: 500 };
+      }
+
+      const fy = getCurrentFinancialYear();
+      const startDate = startDateParam || fy.startDate;
+      const endDate = endDateParam || fy.endDate;
+
+      const cases = await fetchCollectionData(supabase, profileData.organizationId, startDate, endDate);
+      const summary = processCollectionData(cases);
+      const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
+
+      const buffer = await generateCollectionExcel({
+        dateRange: { startDate, endDate },
+        totalCollection: summary.totalCollection,
+        serviceBreakdown: serviceArr,
+        paymentBreakdown: paymentArr,
+        cases: casesData,
+      });
+
+      return {
+        data: {
+          content: buffer,
+          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          filename: "collection-report.xlsx",
+        },
+      };
+    }
+
     const { data: profile } = await supabase
       .from("profiles")
       .select("organization_id")
@@ -328,6 +482,37 @@ export const exportCollectionMarkdownService = async (
   endDateParam?: string,
 ): Promise<ServiceResult<ExportPayload>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profileData = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profileData?.organizationId) {
+        return { error: "Unable to resolve organization", status: 500 };
+      }
+
+      const fy = getCurrentFinancialYear();
+      const startDate = startDateParam || fy.startDate;
+      const endDate = endDateParam || fy.endDate;
+
+      const cases = await fetchCollectionData(supabase, profileData.organizationId, startDate, endDate);
+      const summary = processCollectionData(cases);
+      const { serviceArr, paymentArr, casesData } = buildExportData(cases, summary);
+
+      const md = buildMarkdown(startDate, endDate, summary, cases.length, serviceArr, paymentArr, casesData);
+
+      return {
+        data: {
+          content: md,
+          contentType: "text/markdown; charset=utf-8",
+          filename: "collection-report.md",
+        },
+      };
+    }
+
     const { data: profile } = await supabase
       .from("profiles")
       .select("organization_id")
@@ -373,6 +558,111 @@ export const exportModifiedCollectionService = async (
   },
 ): Promise<ServiceResult<ExportPayload>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profileData = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profileData?.organizationId) {
+        return { error: "Unable to resolve organization", status: 500 };
+      }
+
+      const fy = getCurrentFinancialYear();
+      const finalStartDate = body.startDate || fy.startDate;
+      const finalEndDate = body.endDate || fy.endDate;
+
+      const cases = await fetchCollectionData(supabase, profileData.organizationId, finalStartDate, finalEndDate);
+
+      let actualTotal = 0;
+      let actualCashTotal = 0;
+      cases.forEach((c: any) => {
+        const amt = Number(c.amount || 0);
+        actualTotal += amt;
+        if (c.payment_mode === "Cash") actualCashTotal += amt;
+      });
+
+      let cashReduction = 0;
+      if (body.targetAmount !== undefined && body.targetAmount !== null) {
+        cashReduction = actualTotal - Number(body.targetAmount);
+        if (cashReduction < 0) cashReduction = 0;
+        if (cashReduction > actualCashTotal) cashReduction = actualCashTotal;
+      } else {
+        cashReduction = actualCashTotal * (body.percentage / 100);
+      }
+
+      const cashRatio = actualCashTotal > 0 ? (actualCashTotal - cashReduction) / actualCashTotal : 1;
+
+      const modifiedCases = cases.map((caseItem: any) => {
+        let amount = Number(caseItem.amount || 0);
+        if (caseItem.payment_mode === "Cash") {
+          amount = Math.round(amount * cashRatio);
+        }
+        return { ...caseItem, amount };
+      });
+
+      const summary = processCollectionData(modifiedCases);
+      const { serviceArr, paymentArr, casesData } = buildExportData(modifiedCases, summary);
+      const adjustmentNote = `Note: Cash transactions have been adjusted for reporting purposes.`;
+
+      if (body.format === "pdf") {
+        const html = generateHtml("collection-report-modified.hbs", {
+          dateRange: { startDate: finalStartDate, endDate: finalEndDate },
+          totalCollection: summary.totalCollection,
+          serviceBreakdown: serviceArr,
+          paymentBreakdown: paymentArr,
+          cases: casesData,
+          adjustmentNote,
+        });
+
+        return {
+          data: {
+            content: html,
+            contentType: "text/html; charset=utf-8",
+            filename: "collection-report-modified.html",
+          },
+        };
+      } else if (body.format === "xlsx") {
+        const buffer = await generateCollectionExcel({
+          dateRange: { startDate: finalStartDate, endDate: finalEndDate },
+          totalCollection: summary.totalCollection,
+          serviceBreakdown: serviceArr,
+          paymentBreakdown: paymentArr,
+          cases: casesData,
+        });
+
+        return {
+          data: {
+            content:     buffer,
+            contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename:    "collection-report-modified.xlsx",
+          },
+        };
+      } else {
+        const md = buildMarkdown(
+          finalStartDate,
+          finalEndDate,
+          summary,
+          0,
+          serviceArr,
+          paymentArr,
+          [],
+          "Collection Report (Modified)",
+          adjustmentNote,
+        );
+
+        return {
+          data: {
+            content: md,
+            contentType: "text/markdown; charset=utf-8",
+            filename: "collection-report-modified.md",
+          },
+        };
+      }
+    }
+
     const { data: profile } = await supabase
       .from("profiles")
       .select("organization_id")

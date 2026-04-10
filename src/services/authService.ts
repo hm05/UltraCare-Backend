@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { captureServiceError } from "../utils/sentry";
 import type { RegisterInput } from "../schemas/auth";
+import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { profiles, activityLogs } from "../db/schema";
+import { eq, and } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Response types
@@ -50,11 +53,38 @@ export const loginDoctorService = async (
       return { error: msg || "Invalid email or password", status: 401 };
     }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("id, first_name, last_name, role, organization_id")
-      .eq("id", data.user.id)
-      .single();
+    let profile: any = null;
+    const env = (supabase as any).env;
+
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      profile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, data.user.id),
+        columns: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          role: true,
+          organizationId: true
+        }
+      });
+    } else {
+      const { data: sbProfile } = await supabase
+        .from("profiles")
+        .select("id, first_name, last_name, role, organization_id")
+        .eq("id", data.user.id)
+        .single();
+      
+      if (sbProfile) {
+        profile = {
+          id: sbProfile.id,
+          firstName: sbProfile.first_name,
+          lastName: sbProfile.last_name,
+          role: sbProfile.role,
+          organizationId: sbProfile.organization_id
+        };
+      }
+    }
 
     return {
       data: {
@@ -64,11 +94,11 @@ export const loginDoctorService = async (
           id: data.user.id,
           email: data.user.email,
           role: profile?.role ?? "doctor",
-          firstName: profile?.first_name,
-          lastName: profile?.last_name,
-          organizationId: profile?.organization_id,
+          firstName: profile?.firstName ?? undefined,
+          lastName: profile?.lastName ?? undefined,
+          organizationId: profile?.organizationId,
         },
-        organizationSetupRequired: !profile?.organization_id,
+        organizationSetupRequired: !profile?.organizationId,
       },
     };
   } catch (err) {
@@ -94,23 +124,42 @@ export const registerDoctorService = async (
       return { error: error?.message ?? "Signup failed", status: 500 };
     }
 
-    const { error: profileError } = await adminSupabase
-      .from("profiles")
-      .insert({
-        id: data.user.id,
-        email,
-        first_name: firstName,
-        last_name: lastName,
-        phone: phone ?? null,
-        role: "doctor",
-        organization_id: null,
-      });
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      try {
+        await db.insert(profiles).values({
+          id: data.user.id,
+          email,
+          firstName,
+          lastName,
+          phone: phone ?? null,
+          role: "doctor",
+          organizationId: null,
+        });
+      } catch (profileError: any) {
+        captureServiceError(profileError, "registerDoctorService", { step: "profileInsert" });
+        await adminSupabase.auth.admin.deleteUser(data.user.id);
+        return { error: profileError.message ?? "Profile setup failed", status: 500 };
+      }
+    } else {
+      const { error: profileError } = await adminSupabase
+        .from("profiles")
+        .insert({
+          id: data.user.id,
+          email,
+          first_name: firstName,
+          last_name: lastName,
+          phone: phone ?? null,
+          role: "doctor",
+          organization_id: null,
+        });
 
-    if (profileError) {
-      captureServiceError(profileError, "registerDoctorService", { step: "profileInsert" });
-      // Rollback: delete the auth user to avoid orphan records
-      await adminSupabase.auth.admin.deleteUser(data.user.id);
-      return { error: profileError.message ?? "Profile setup failed", status: 500 };
+      if (profileError) {
+        captureServiceError(profileError, "registerDoctorService", { step: "sbProfileInsert" });
+        await adminSupabase.auth.admin.deleteUser(data.user.id);
+        return { error: profileError.message ?? "Profile setup failed", status: 500 };
+      }
     }
 
     return {
@@ -137,17 +186,47 @@ export const loginStaffService = async (
   password: string,
 ): Promise<ServiceResult<AuthResult>> => {
   try {
-    const { data: profiles, error: profileError } = await adminSupabase
-      .from("profiles")
-      .select("id, email, role, organization_id, first_name, last_name, change_password_on_login")
-      .eq("username", username)
-      .eq("role", "staff");
+    let dbProfiles: any[] = [];
+    const env = (supabase as any).env;
 
-    if (profileError || !profiles?.length) {
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const results = await db.query.profiles.findMany({
+        where: and(eq(profiles.username, username), eq(profiles.role, "staff")),
+        columns: {
+          id: true,
+          email: true,
+          role: true,
+          organizationId: true,
+          firstName: true,
+          lastName: true,
+          changePasswordOnLogin: true
+        }
+      });
+      dbProfiles = results || [];
+    } else {
+      const { data: sbProfiles } = await supabase
+        .from("profiles")
+        .select("id, email, role, organization_id, first_name, last_name, change_password_on_login")
+        .eq("username", username)
+        .eq("role", "staff");
+      
+      dbProfiles = (sbProfiles || []).map(p => ({
+        id: p.id,
+        email: p.email,
+        role: p.role,
+        organizationId: p.organization_id,
+        firstName: p.first_name,
+        lastName: p.last_name,
+        changePasswordOnLogin: p.change_password_on_login
+      }));
+    }
+
+    if (!dbProfiles?.length) {
       return { error: "Invalid username or password", status: 401 };
     }
 
-    for (const profile of profiles) {
+    for (const profile of dbProfiles) {
       const email = profile.email;
       if (!email) continue;
 
@@ -161,12 +240,12 @@ export const loginStaffService = async (
             user: {
               id: data.user.id,
               email: data.user.email,
-              role: profile.role,
-              firstName: profile.first_name,
-              lastName: profile.last_name,
-              organizationId: profile.organization_id,
+              role: profile.role ?? "staff",
+              firstName: profile.firstName ?? undefined,
+              lastName: profile.lastName ?? undefined,
+              organizationId: profile.organizationId,
             },
-            changePasswordRequired: profile.change_password_on_login,
+            changePasswordRequired: profile.changePasswordOnLogin ?? false,
           },
         };
       }
@@ -217,13 +296,28 @@ export const adminResetPasswordService = async (
   newPassword: string,
 ): Promise<ServiceResult<{ message: string; userId?: string }>> => {
   try {
-    // ── Ownership check ────────────────────────────────────────────────────
-    const [{ data: callerProfile }, { data: targetProfile }] = await Promise.all([
-      supabase.from("profiles").select("organization_id").eq("id", callerUserId).single(),
-      supabase.from("profiles").select("organization_id").eq("id", userId).single(),
-    ]);
+    const env = (adminSupabase as any).env;
+    let callerProfile: any = null;
+    let targetProfile: any = null;
 
-    if (callerProfile?.organization_id !== targetProfile?.organization_id) {
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      callerProfile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, callerUserId),
+        columns: { organizationId: true }
+      });
+      targetProfile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+    } else {
+      const { data: cLog } = await adminSupabase.from("profiles").select("organization_id").eq("id", callerUserId).single();
+      const { data: tLog } = await adminSupabase.from("profiles").select("organization_id").eq("id", userId).single();
+      callerProfile = { organizationId: cLog?.organization_id };
+      targetProfile = { organizationId: tLog?.organization_id };
+    }
+
+    if (callerProfile?.organizationId !== targetProfile?.organizationId) {
       captureServiceError(
         new Error("Cross-org password reset attempt"),
         "adminResetPasswordService",
@@ -273,12 +367,23 @@ export const logoutService = async (
 
     // Log the logout activity for audit trail
     if (organizationId) {
-      await supabase.from("activity_logs").insert({
-        organization_id: organizationId,
-        user_id: userId,
-        action: "logged_out",
-        details: { timestamp: new Date().toISOString() },
-      });
+      const env = (adminSupabase as any).env;
+      if (isDrizzleEnabled(env)) {
+        const db = getDrizzle(env);
+        await db.insert(activityLogs).values({
+          organizationId,
+          userId,
+          action: "logged_out",
+          details: { timestamp: new Date().toISOString() },
+        });
+      } else {
+        await adminSupabase.from("activity_logs").insert({
+          organization_id: organizationId,
+          user_id: userId,
+          action: "logged_out",
+          details: { timestamp: new Date().toISOString() },
+        });
+      }
     }
 
     return {

@@ -799,5 +799,29 @@ describe("PDF Export Utility", () => {
       const html = generateHtml("patient-report-print.hbs", data);
       expect(html).toContain("Additional Reports");
     });
+
+    it("covers escapeHtml with null and undefined via patient report", () => {
+      const data = {
+        ...mockPatientReportData,
+        patient: {
+          ...mockPatientReportData.patient,
+          name: null as any,
+          guardian_name: undefined as any,
+        },
+        report: {
+          ...mockPatientReportData.report,
+          content: null as any,
+        }
+      };
+      const html = generateHtml("patient-report-print.hbs", data);
+      expect(html).toContain("<div class=\"info-value\"></div>"); // Name is null
+      expect(html).toContain("<div class=\"report-content\"></div>"); // Content is null
+    });
+
+    it("covers branch where organizationName is missing in patient report", () => {
+      const data = { ...mockPatientReportData, organizationName: null };
+      const html = generateHtml("patient-report-print.hbs", data);
+      expect(html).not.toContain("<div class=\"org-name\">");
+    });
   });
 });

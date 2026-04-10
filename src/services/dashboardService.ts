@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { captureServiceError } from "../utils/sentry";
+import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { profiles, cases as casesSchema } from "../db/schema";
+import { eq, and, gte, lte, sql } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -35,6 +38,77 @@ export const getDoctorDashboardService = async (
   userId: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profile?.organizationId) {
+        return { error: "Unable to resolve organization", status: 500 };
+      }
+
+      const { startOfDay, endOfDay, dateStr } = getTodayRange();
+
+      const casesData = await db.query.cases.findMany({
+        where: and(
+          eq(casesSchema.organizationId, profile.organizationId),
+          gte(casesSchema.createdAt, new Date(startOfDay)),
+          lte(casesSchema.createdAt, new Date(endOfDay))
+        ),
+        with: {
+          patient: {
+            columns: { id: true, name: true, sex: true, ageYears: true, ageMonths: true, phone: true }
+          }
+        },
+        orderBy: [sql`${casesSchema.createdAt} DESC`]
+      });
+
+      const serviceCollection: Record<string, { count: number; amount: number }> = {};
+      let totalCollection = 0;
+
+      casesData.forEach((caseItem: any) => {
+        const serviceType = caseItem.serviceType;
+        const amount = Number(caseItem.amount) || 0;
+
+        if (!serviceCollection[serviceType]) {
+          serviceCollection[serviceType] = { count: 0, amount: 0 };
+        }
+
+        serviceCollection[serviceType].count += 1;
+        serviceCollection[serviceType].amount += amount;
+        totalCollection += amount;
+      });
+
+      const collectionByService = Object.entries(serviceCollection).map(
+        ([serviceType, data]) => ({ serviceType, count: data.count, amount: data.amount }),
+      );
+
+      const caseOverview = casesData.map((caseItem: any) => ({
+        caseNumber:       caseItem.id,
+        patientName:      caseItem.patient?.name || "Unknown",
+        patientAgeYears:  caseItem.patient?.ageYears,
+        patientAgeMonths: caseItem.patient?.ageMonths,
+        patientPhone:     caseItem.patient?.phone,
+        serviceType:      caseItem.serviceType,
+        amount:           Number(caseItem.amount),
+        paymentMode:      caseItem.paymentMode,
+        createdAt:        caseItem.createdAt,
+      }));
+
+      return {
+        data: {
+          date: dateStr,
+          totalCollection,
+          collectionByService,
+          totalCases: casesData.length,
+          caseOverview,
+        },
+      };
+    }
+
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("organization_id")
@@ -129,6 +203,60 @@ export const getStaffDashboardService = async (
   userId: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profile?.organizationId) {
+        return { error: "Unable to resolve organization", status: 500 };
+      }
+
+      const { startOfDay, endOfDay, dateStr } = getTodayRange();
+
+      const casesData = await db.query.cases.findMany({
+        where: and(
+          eq(casesSchema.organizationId, profile.organizationId),
+          gte(casesSchema.createdAt, new Date(startOfDay)),
+          lte(casesSchema.createdAt, new Date(endOfDay))
+        ),
+        columns: { id: true, serviceType: true, amount: true, paymentMode: true, createdAt: true }
+      });
+
+      let totalCollection = 0;
+      const paymentModeBreakdown: Record<string, { count: number; amount: number }> = {};
+
+      casesData.forEach((caseItem: any) => {
+        const amount      = Number(caseItem.amount) || 0;
+        const paymentMode = caseItem.paymentMode || "unknown";
+
+        totalCollection += amount;
+
+        if (!paymentModeBreakdown[paymentMode]) {
+          paymentModeBreakdown[paymentMode] = { count: 0, amount: 0 };
+        }
+
+        paymentModeBreakdown[paymentMode].count += 1;
+        paymentModeBreakdown[paymentMode].amount += amount;
+      });
+
+      const paymentModeData = Object.entries(paymentModeBreakdown).map(
+        ([paymentMode, data]) => ({ paymentMode, count: data.count, amount: data.amount }),
+      );
+
+      return {
+        data: {
+          date: dateStr,
+          totalCollection,
+          totalCases:           casesData.length,
+          paymentModeBreakdown: paymentModeData,
+        },
+      };
+    }
+
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("organization_id")

@@ -1,6 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { captureServiceError } from "../utils/sentry";
 import { uploadToOCI, ociConfigFromEnv } from "../utils/ociStorage";
+import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { profiles, activityLogs } from "../db/schema";
+import { eq } from "drizzle-orm";
 
 export interface ServiceResult<T> {
   data?: T;
@@ -13,6 +16,16 @@ export const getProfileService = async (
   userId: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId)
+      });
+      if (!profile) return { error: "Profile not found", status: 404 };
+      return { data: profile };
+    }
+
     const { data, error } = await supabase
       .from("profiles")
       .select("*")
@@ -36,18 +49,61 @@ export const updateProfileService = async (
   body: any,
 ): Promise<ServiceResult<any>> => {
   try {
-    const updates: Record<string, any> = {};
-    if (body.firstName !== undefined) updates.first_name = body.firstName;
-    if (body.lastName  !== undefined) updates.last_name  = body.lastName;
-    if (body.phone     !== undefined) updates.phone      = body.phone;
+    const env = (adminSupabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const updates: Record<string, any> = {};
+      if (body.firstName !== undefined) updates.firstName = body.firstName;
+      if (body.lastName  !== undefined) updates.lastName  = body.lastName;
+      if (body.phone     !== undefined) updates.phone     = body.phone;
 
-    if (Object.keys(updates).length === 0) {
+      if (Object.keys(updates).length === 0) {
+        return { error: "No fields to update", status: 400 };
+      }
+
+      const [updatedProfile] = await db
+        .update(profiles)
+        .set(updates)
+        .where(eq(profiles.id, userId))
+        .returning({
+          id: profiles.id,
+          firstName: profiles.firstName,
+          lastName: profiles.lastName,
+          phone: profiles.phone,
+          email: profiles.email,
+          role: profiles.role,
+          organizationId: profiles.organizationId,
+          profilePictureUrl: profiles.profilePictureUrl
+        });
+
+      if (!updatedProfile) {
+        return { error: "Profile update failed", status: 500 };
+      }
+
+      if (updatedProfile.organizationId) {
+        await db.insert(activityLogs).values({
+          organizationId: updatedProfile.organizationId,
+          userId: userId,
+          action: "updated_profile",
+          details: { fields: Object.keys(updates) }
+        });
+      }
+
+      return { data: { message: "Profile updated", profile: updatedProfile } };
+    }
+
+    const sbUpdates: Record<string, any> = {};
+    if (body.firstName !== undefined) sbUpdates.first_name = body.firstName;
+    if (body.lastName  !== undefined) sbUpdates.last_name  = body.lastName;
+    if (body.phone     !== undefined) sbUpdates.phone      = body.phone;
+
+    if (Object.keys(sbUpdates).length === 0) {
       return { error: "No fields to update", status: 400 };
     }
 
     const { data, error } = await adminSupabase
       .from("profiles")
-      .update(updates)
+      .update(sbUpdates)
       .eq("id", userId)
       .select("id, first_name, last_name, phone, email, role, organization_id, profile_picture_url")
       .single();
@@ -71,7 +127,7 @@ export const updateProfileService = async (
         action: "updated_profile",
         entity_type: "profile",
         entity_id: userId,
-        details: { fields: Object.keys(updates) }
+        details: { fields: Object.keys(sbUpdates) }
       });
     }
 
@@ -97,6 +153,21 @@ export const uploadProfilePictureService = async (
 
     const config = ociConfigFromEnv(env as unknown as Record<string, string>);
     const url    = await uploadToOCI(config, objectName, buffer, contentType, env as unknown as Record<string, string>);
+
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const [updated] = await db.update(profiles).set({ profilePictureUrl: url }).where(eq(profiles.id, userId)).returning({ organizationId: profiles.organizationId });
+      
+      if (updated?.organizationId) {
+        await db.insert(activityLogs).values({
+          organizationId: updated.organizationId,
+          userId: userId,
+          action: "updated_profile_picture",
+          details: { file_name: file.name, content_type: contentType }
+        });
+      }
+      return { data: { message: "Profile picture updated", url } };
+    }
 
     await adminSupabase
       .from("profiles")

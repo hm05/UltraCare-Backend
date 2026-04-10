@@ -36,6 +36,9 @@ describe("OCI Storage Utility", () => {
 MIIEpAIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7MhgHcTz6sE2I2yPB
 aFDrBz9vFqU4yBwIDAQABAoIBAAi/F5hH3SqMjG3xY8n5k3r7k8V5q9z8x7C6w3D
 -----END RSA PRIVATE KEY-----`,
+    OCI_SIGNING_ALGORITHM: "RSASSA-PKCS1-v1_5",
+    OCI_HASH_ALGORITHM: "SHA-256",
+    OCI_AUTH_ALGORITHM_LABEL: "RSA-SHA256",
   };
 
   const mockPrivateKey = mockEnv.OCI_PRIVATE_KEY;
@@ -781,7 +784,6 @@ aFDrBz9vFqU4yBwIDAQABAoIBAAi/F5hH3SqMjG3xY8n5k3r7k8V5q9z8x7C6w3D
         )
       ).rejects.toThrow("Network error");
     });
-
     it("uses default expiry when expiresInMinutes is not provided for upload", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({
         ok: true,
@@ -809,6 +811,46 @@ aFDrBz9vFqU4yBwIDAQABAoIBAAi/F5hH3SqMjG3xY8n5k3r7k8V5q9z8x7C6w3D
       );
 
       expect(result.url).toBe("https://example.com/par/default-upload-uri");
+    });
+
+    it("throws error when OCI_SIGNING_ALGORITHM is missing", async () => {
+      const envWithoutAlg = { ...mockEnv, OCI_SIGNING_ALGORITHM: "" };
+      await expect(
+        uploadToOCI(mockConfig, "test.txt", new Uint8Array([1]), "text/plain", envWithoutAlg)
+      ).rejects.toThrow("OCI_SIGNING_ALGORITHM environment variable is not set");
+    });
+
+    it("throws error when OCI_HASH_ALGORITHM is missing", async () => {
+      const envWithoutHash = { ...mockEnv, OCI_HASH_ALGORITHM: "" };
+      await expect(
+        uploadToOCI(mockConfig, "test.txt", new Uint8Array([1]), "text/plain", envWithoutHash)
+      ).rejects.toThrow("OCI_HASH_ALGORITHM environment variable is not set");
+    });
+
+    it("throws error when objectName is empty in generatePresignedUrl", async () => {
+      await expect(
+        generatePresignedUrl(mockConfig, "", 60, mockEnv)
+      ).rejects.toThrow("objectName must be a non-empty string");
+    });
+
+    it("handles empty response fields in generatePresignedUrl", async () => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: jest.fn().mockResolvedValue({}),
+      });
+      const url = await generatePresignedUrl(mockConfig, "test.txt", 60, mockEnv);
+      expect(url).toBe("https://objectstorage.ap-mumbai-1.oraclecloud.com");
+    });
+
+    it("handles empty response fields in generatePresignedUrlForUpload", async () => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: jest.fn().mockResolvedValue({}),
+      });
+      const result = await generatePresignedUrlForUpload(mockConfig, "test.txt", "text/plain", 60, mockEnv);
+      expect(result.url).toBe("https://objectstorage.ap-mumbai-1.oraclecloud.com");
     });
   });
 });
