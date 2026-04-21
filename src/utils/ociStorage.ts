@@ -238,7 +238,7 @@ export async function generatePresignedUrl(
         throw new Error(`OCI PAR creation failed: ${resp.status} ${text}`);
     }
     const data: any = await resp.json();
-    return data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath}`;
+    return data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath || ''}`;
 }
 
 export async function listOCIObjects(
@@ -280,7 +280,7 @@ export async function generatePresignedUrlForUpload(
     }
     const data: any = await resp.json();
     return {
-        url: data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath}`,
+        url: data.accessUri || `https://objectstorage.${config.region}.oraclecloud.com${data.fullPath || ''}`,
         fields: { 'Content-Type': contentType },
     };
 }

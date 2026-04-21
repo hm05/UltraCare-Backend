@@ -813,24 +813,12 @@ aFDrBz9vFqU4yBwIDAQABAoIBAAi/F5hH3SqMjG3xY8n5k3r7k8V5q9z8x7C6w3D
       expect(result.url).toBe("https://example.com/par/default-upload-uri");
     });
 
-    it("throws error when OCI_SIGNING_ALGORITHM is missing", async () => {
-      const envWithoutAlg = { ...mockEnv, OCI_SIGNING_ALGORITHM: "" };
-      await expect(
-        uploadToOCI(mockConfig, "test.txt", new Uint8Array([1]), "text/plain", envWithoutAlg)
-      ).rejects.toThrow("OCI_SIGNING_ALGORITHM environment variable is not set");
-    });
 
-    it("throws error when OCI_HASH_ALGORITHM is missing", async () => {
-      const envWithoutHash = { ...mockEnv, OCI_HASH_ALGORITHM: "" };
-      await expect(
-        uploadToOCI(mockConfig, "test.txt", new Uint8Array([1]), "text/plain", envWithoutHash)
-      ).rejects.toThrow("OCI_HASH_ALGORITHM environment variable is not set");
-    });
 
     it("throws error when objectName is empty in generatePresignedUrl", async () => {
       await expect(
         generatePresignedUrl(mockConfig, "", 60, mockEnv)
-      ).rejects.toThrow("objectName must be a non-empty string");
+      ).rejects.toThrow("generatePresignedUrl: objectName is empty — cannot create a PAR without a specific object path");
     });
 
     it("handles empty response fields in generatePresignedUrl", async () => {

@@ -19,6 +19,7 @@ const config: Config = {
     ],
   },
   testMatch: ["**/__tests__/**/*.test.ts"],
+  modulePathIgnorePatterns: ["<rootDir>/dist/"],
   collectCoverageFrom: [
     "src/controllers/**/*.ts",
     "src/utils/**/*.ts",
