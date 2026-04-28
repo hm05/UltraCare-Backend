@@ -15,16 +15,16 @@ type AppContext = Context<AppBindings>;
 
 export const uploadReportFile = async (c: AppContext) => {
   try {
-    const supabase  = getSupabaseAdmin(c.env);
-    const user      = c.get("user");
-    const formData  = await c.req.formData();
+    const supabase = getSupabaseAdmin(c.env);
+    const user = c.get("user");
+    const formData = await c.req.formData();
     const fileEntry = formData.get("file");
 
     if (!fileEntry || typeof fileEntry === "string") {
       return errorResponse(c, "No file provided", "No file provided", STATUS_CODES.BAD_REQUEST);
     }
 
-    const file     = fileEntry as File;
+    const file = fileEntry as File;
     const reportId = formData.get("reportId") as string | null;
 
     const result = await uploadReportFileService(supabase, c.env, user.id, file, reportId);
@@ -39,7 +39,7 @@ export const uploadReportFile = async (c: AppContext) => {
 
 export const getSignedUrl = async (c: AppContext) => {
   try {
-    const user       = c.get("user");
+    const user = c.get("user");
     const objectName = c.req.param("filename");
     if (!objectName) return errorResponse(c, "filename is required", "filename is required", STATUS_CODES.BAD_REQUEST);
 
@@ -55,7 +55,7 @@ export const getSignedUrl = async (c: AppContext) => {
 
 export const deleteReportFile = async (c: AppContext) => {
   try {
-    const user       = c.get("user");
+    const user = c.get("user");
     const objectName = c.req.param("filename");
     if (!objectName) return errorResponse(c, "filename is required", "filename is required", STATUS_CODES.BAD_REQUEST);
 

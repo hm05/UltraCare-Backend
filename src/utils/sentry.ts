@@ -13,6 +13,7 @@ export function captureServiceError(
   service: string,
   extras?: Record<string, string>,
 ): void {
+  console.error(`[Error in ${service}]:`, err);
   Sentry.captureException(err, {
     tags: { service, ...extras },
   });

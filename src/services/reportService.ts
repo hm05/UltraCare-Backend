@@ -1,5 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { captureServiceError } from "../utils/sentry";
+import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { 
+  profiles, 
+  caseReports, 
+  cases as casesSchema, 
+  reportImages, 
+  patients, 
+  activityLogs 
+} from "../db/schema";
+import { eq, and, sql } from "drizzle-orm";
 
 export interface ServiceResult<T> {
   data?: T;
@@ -16,6 +26,34 @@ async function verifyReportAccess(
   userId: string,
   reportId: string,
 ): Promise<{ authorized: boolean; organizationId?: string; report?: any }> {
+  const env = (supabase as any).env;
+  if (isDrizzleEnabled(env)) {
+    const db = getDrizzle(env);
+    const profile = await db.query.profiles.findFirst({
+      where: eq(profiles.id, userId),
+      columns: { organizationId: true }
+    });
+
+    if (!profile?.organizationId) return { authorized: false };
+
+    const report = await db.query.caseReports.findFirst({
+      where: eq(caseReports.id, reportId),
+      with: {
+        case: true
+      }
+    });
+
+    if (!report || report.case?.organizationId !== profile.organizationId) {
+      return { authorized: false };
+    }
+
+    return {
+      authorized: true,
+      organizationId: profile.organizationId,
+      report: report,
+    };
+  }
+
   const { data: profile } = await supabase
     .from("profiles")
     .select("organization_id, role")
@@ -69,6 +107,64 @@ export const listReportsService = async (
   caseId: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true }
+      });
+
+      if (!profile?.organizationId) {
+        return { error: "Organization not found", status: 403 };
+      }
+
+      const caseData = await db.query.cases.findFirst({
+        where: and(
+          eq(casesSchema.id, caseId),
+          eq(casesSchema.organizationId, profile.organizationId)
+        ),
+        columns: { id: true }
+      });
+
+      if (!caseData) {
+        return { error: "Case not found", status: 404 };
+      }
+
+      const reports = await db.query.caseReports.findMany({
+        where: eq(caseReports.caseId, caseId),
+        orderBy: [sql`${caseReports.createdAt} DESC`]
+      });
+
+      const reportsWithCounts = await Promise.all(
+        reports.map(async (report: any) => {
+          const [{ count }] = await db
+            .select({ count: sql<number>`count(*)` })
+            .from(reportImages)
+            .where(eq(reportImages.reportId, report.id));
+
+          return {
+            id: report.id,
+            type: report.type,
+            status: report.status,
+            clinical_indication: report.clinicalIndication,
+            content: report.content,
+            impression: report.impression,
+            description: report.description,
+            report_type: report.reportType,
+            created_at: report.createdAt,
+            updated_at: report.updatedAt,
+            signed_at: report.signedAt,
+            signed_by: report.signedBy,
+            last_edited_at: report.lastEditedAt,
+            imageCount: count || 0
+          };
+        })
+      );
+
+      return { data: { reports: reportsWithCounts } };
+    }
+
     const { data: profile } = await supabase
       .from("profiles")
       .select("organization_id")
@@ -139,6 +235,76 @@ export const getReportService = async (
   reportId: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const { authorized, report } = await verifyReportAccess(supabase, userId, reportId);
+
+      if (!authorized || !report) {
+        return { error: "Report not found", status: 404 };
+      }
+
+      const images = await db.query.reportImages.findMany({
+        where: eq(reportImages.reportId, reportId),
+        orderBy: [sql`${reportImages.displayOrder}`]
+      });
+
+      const patientData = await db.query.patients.findFirst({
+        where: eq(patients.id, report.case.patientId)
+      });
+
+      const mappedReport = {
+        ...report,
+        case_id: report.caseId,
+        clinical_indication: report.clinicalIndication,
+        report_type: report.reportType,
+        last_edited_by: report.lastEditedBy,
+        last_edited_at: report.lastEditedAt,
+        signed_at: report.signedAt,
+        signed_by: report.signedBy,
+        created_at: report.createdAt,
+        updated_at: report.updatedAt,
+      };
+
+      const mappedImages = images.map((img: any) => ({
+        id: img.id,
+        image_url: img.imageUrl,
+        caption: img.caption,
+        display_order: img.displayOrder,
+        is_key_image: img.isKeyImage,
+        created_at: img.createdAt
+      }));
+
+      const mappedPatient = patientData ? {
+        ...patientData,
+        organization_id: patientData.organizationId,
+        date_of_birth: patientData.dateOfBirth,
+        age_years: patientData.ageYears,
+        age_months: patientData.ageMonths,
+        address_line_1: patientData.addressLine1,
+        address_line_2: patientData.addressLine2,
+        address_line_3: patientData.addressLine3,
+        guardian_name: patientData.guardianName,
+        alternate_phone: patientData.alternatePhone,
+        number_of_boys: patientData.numberOfBoys,
+        number_of_girls: patientData.numberOfGirls,
+        pregnancy_weeks: patientData.pregnancyWeeks,
+        pregnancy_days: patientData.pregnancyDays,
+        created_at: patientData.createdAt,
+        updated_at: patientData.updatedAt
+      } : null;
+
+      return {
+        data: {
+          report: {
+            ...mappedReport,
+            images: mappedImages,
+            patient: mappedPatient,
+          },
+        },
+      };
+    }
+
     const { authorized, report } = await verifyReportAccess(supabase, userId, reportId);
 
     if (!authorized || !report) {
@@ -185,6 +351,63 @@ export const createReportService = async (
   },
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const profile = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        columns: { organizationId: true, role: true }
+      });
+
+      if (!profile?.organizationId) {
+        return { error: "Organization not found", status: 403 };
+      }
+
+      const caseData = await db.query.cases.findFirst({
+        where: and(
+          eq(casesSchema.id, caseId),
+          eq(casesSchema.organizationId, profile.organizationId)
+        ),
+        columns: { id: true }
+      });
+
+      if (!caseData) {
+        return { error: "Case not found", status: 404 };
+      }
+
+      const [inserted] = await db.insert(caseReports).values({
+        caseId: caseId,
+        type: body.type,
+        clinicalIndication: body.clinicalIndication || null,
+        content: body.content || null,
+        impression: body.impression || null,
+        status: body.status,
+        lastEditedBy: userId,
+        lastEditedAt: new Date(),
+      }).returning();
+
+      await db.insert(activityLogs).values({
+        organizationId: profile.organizationId,
+        userId: userId,
+        action: "created_report",
+        entityType: "case",
+        entityId: caseId,
+        details: { report_id: inserted.id, report_type: inserted.type, status: inserted.status },
+      });
+
+      const mapped = {
+        ...inserted,
+        case_id: inserted.caseId,
+        clinical_indication: inserted.clinicalIndication,
+        last_edited_by: inserted.lastEditedBy,
+        last_edited_at: inserted.lastEditedAt,
+        created_at: inserted.createdAt,
+        updated_at: inserted.updatedAt
+      };
+
+      return { data: { message: "Report created successfully", report: mapped } };
+    }
+
     const { data: profile } = await supabase
       .from("profiles")
       .select("organization_id, role")
@@ -254,6 +477,48 @@ export const updateReportService = async (
   },
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const { authorized, report } = await verifyReportAccess(supabase, userId, reportId);
+
+      if (!authorized || !report) {
+        return { error: "Report not found", status: 404 };
+      }
+
+      if (report.status === "signed") {
+        return { error: "Cannot edit signed report", status: 403 };
+      }
+
+      const updates: any = {
+        lastEditedBy: userId,
+        lastEditedAt: new Date(),
+      };
+
+      if (body.clinicalIndication !== undefined) updates.clinicalIndication = body.clinicalIndication;
+      if (body.content !== undefined)            updates.content            = body.content;
+      if (body.impression !== undefined)         updates.impression         = body.impression;
+      if (body.description !== undefined)        updates.description        = body.description;
+
+      const [updated] = await db
+        .update(caseReports)
+        .set(updates)
+        .where(eq(caseReports.id, reportId))
+        .returning();
+
+      const mapped = {
+        ...updated,
+        case_id: updated.caseId,
+        clinical_indication: updated.clinicalIndication,
+        last_edited_by: updated.lastEditedBy,
+        last_edited_at: updated.lastEditedAt,
+        created_at: updated.createdAt,
+        updated_at: updated.updatedAt
+      };
+
+      return { data: { message: "Report updated successfully", report: mapped } };
+    }
+
     const { authorized, report } = await verifyReportAccess(supabase, userId, reportId);
 
     if (!authorized || !report) {
@@ -300,6 +565,47 @@ export const updateReportStatusService = async (
   status: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const { authorized, report } = await verifyReportAccess(supabase, userId, reportId);
+
+      if (!authorized || !report) {
+        return { error: "Report not found", status: 404 };
+      }
+
+      const updates: any = {
+        status,
+        lastEditedBy: userId,
+        lastEditedAt: new Date(),
+      };
+
+      if (status === "signed") {
+        updates.signedAt = new Date();
+        updates.signedBy = userId;
+      }
+
+      const [updated] = await db
+        .update(caseReports)
+        .set(updates)
+        .where(eq(caseReports.id, reportId))
+        .returning();
+
+      const mapped = {
+        ...updated,
+        case_id: updated.caseId,
+        clinical_indication: updated.clinicalIndication,
+        last_edited_by: updated.lastEditedBy,
+        last_edited_at: updated.lastEditedAt,
+        signed_at: updated.signedAt,
+        signed_by: updated.signedBy,
+        created_at: updated.createdAt,
+        updated_at: updated.updatedAt
+      };
+
+      return { data: { message: "Report status updated", report: mapped } };
+    }
+
     const { authorized, report } = await verifyReportAccess(supabase, userId, reportId);
 
     if (!authorized || !report) {
@@ -343,6 +649,35 @@ export const addReportImageService = async (
   body: { imageUrl: string; caption?: string; isKeyImage: boolean },
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const { authorized } = await verifyReportAccess(supabase, userId, reportId);
+
+      if (!authorized) {
+        return { error: "Report not found", status: 404 };
+      }
+
+      const [inserted] = await db.insert(reportImages).values({
+        reportId: reportId,
+        imageUrl: body.imageUrl,
+        caption: body.caption || null,
+        isKeyImage: body.isKeyImage,
+        createdBy: userId,
+      }).returning();
+
+      const mapped = {
+        ...inserted,
+        report_id: inserted.reportId,
+        image_url: inserted.imageUrl,
+        is_key_image: inserted.isKeyImage,
+        created_by: inserted.createdBy,
+        created_at: inserted.createdAt
+      };
+
+      return { data: { message: "Image added successfully", image: mapped } };
+    }
+
     const { authorized } = await verifyReportAccess(supabase, userId, reportId);
 
     if (!authorized) {
@@ -381,6 +716,50 @@ export const updateReportImageService = async (
   body: { caption?: string; displayOrder?: number; isKeyImage?: boolean },
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const { authorized } = await verifyReportAccess(supabase, userId, reportId);
+
+      if (!authorized) {
+        return { error: "Report not found", status: 404 };
+      }
+
+      const updates: any = {};
+      if (body.caption !== undefined)      updates.caption      = body.caption;
+      if (body.displayOrder !== undefined) updates.displayOrder = body.displayOrder;
+      if (body.isKeyImage !== undefined)   updates.isKeyImage   = body.isKeyImage;
+
+      if (Object.keys(updates).length === 0) {
+        return { error: "No fields to update", status: 400 };
+      }
+
+      const [updated] = await db
+        .update(reportImages)
+        .set(updates)
+        .where(and(
+          eq(reportImages.id, imageId),
+          eq(reportImages.reportId, reportId)
+        ))
+        .returning();
+
+      if (!updated) {
+        return { error: "Failed to update image", status: 500 };
+      }
+
+      const mapped = {
+        ...updated,
+        report_id: updated.reportId,
+        image_url: updated.imageUrl,
+        display_order: updated.displayOrder,
+        is_key_image: updated.isKeyImage,
+        created_by: updated.createdBy,
+        created_at: updated.createdAt
+      };
+
+      return { data: { message: "Image updated successfully", image: mapped } };
+    }
+
     const { authorized } = await verifyReportAccess(supabase, userId, reportId);
 
     if (!authorized) {
@@ -423,6 +802,25 @@ export const deleteReportImageService = async (
   imageId: string,
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const { authorized } = await verifyReportAccess(supabase, userId, reportId);
+
+      if (!authorized) {
+        return { error: "Report not found", status: 404 };
+      }
+
+      await db
+        .delete(reportImages)
+        .where(and(
+          eq(reportImages.id, imageId),
+          eq(reportImages.reportId, reportId)
+        ));
+
+      return { data: { message: "Image deleted successfully" } };
+    }
+
     const { authorized } = await verifyReportAccess(supabase, userId, reportId);
 
     if (!authorized) {
@@ -454,6 +852,30 @@ export const reorderReportImagesService = async (
   imageIds: string[],
 ): Promise<ServiceResult<any>> => {
   try {
+    const env = (supabase as any).env;
+    if (isDrizzleEnabled(env)) {
+      const db = getDrizzle(env);
+      const { authorized } = await verifyReportAccess(supabase, userId, reportId);
+
+      if (!authorized) {
+        return { error: "Report not found", status: 404 };
+      }
+
+      const updates = imageIds.map((imageId, index) =>
+        db
+          .update(reportImages)
+          .set({ displayOrder: index })
+          .where(and(
+            eq(reportImages.id, imageId),
+            eq(reportImages.reportId, reportId)
+          )),
+      );
+
+      await Promise.all(updates);
+
+      return { data: { message: "Images reordered successfully" } };
+    }
+
     const { authorized } = await verifyReportAccess(supabase, userId, reportId);
 
     if (!authorized) {

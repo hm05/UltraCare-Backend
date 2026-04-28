@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { captureServiceError } from "../utils/sentry";
+import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { contactRequests } from "../db/schema";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -107,6 +109,52 @@ export const submitContactService = async (
 ): Promise<ServiceResult<{ id: string; name: string; email: string; subject: string | null; created_at: string }>> => {
   try {
     const { name, email, subject, message } = input;
+    const envObj = (adminSupabase as any).env || env;
+
+    if (isDrizzleEnabled(envObj)) {
+      const db = getDrizzle(envObj);
+      const [inserted] = await db.insert(contactRequests).values({
+        name,
+        email,
+        subject: subject ?? null,
+        message,
+      }).returning();
+
+      const mapped: any = {
+        ...inserted,
+        name: inserted.name ?? "",
+        email: inserted.email ?? "",
+        created_at: inserted.createdAt ? new Date(inserted.createdAt).toISOString() : ""
+      };
+
+      // ── 2. Send emails via Resend REST API ───────────────────────────────────
+      const resendApiUrl = envObj.RESEND_API_URL;
+      const teamInbox = envObj.TEAM_INBOX;
+      const resendApiKey = envObj.RESEND_API_KEY;
+      const emailFrom = envObj.EMAIL_FROM;
+
+      const [notificationResult, thankYouResult] = await Promise.allSettled([
+        sendEmail(resendApiUrl, resendApiKey, emailFrom, {
+          to:      teamInbox,
+          subject: `New Contact Request: ${subject ?? "No subject"} (from ${name})`,
+          html:    buildTeamNotificationEmail(name, email, subject, message),
+        }),
+        sendEmail(resendApiUrl, resendApiKey, emailFrom, {
+          to:      email,
+          subject: "We've received your message — UltraCare",
+          html:    buildThankYouEmail(name),
+        }),
+      ]);
+
+      if (notificationResult.status === "rejected") {
+        captureServiceError(notificationResult.reason, "submitContactService", { step: "teamNotificationEmail" });
+      }
+      if (thankYouResult.status === "rejected") {
+        captureServiceError(thankYouResult.reason, "submitContactService", { step: "thankYouEmail" });
+      }
+
+      return { data: mapped };
+    }
 
     // ── 1. Persist the request ───────────────────────────────────────────────
     const { data, error } = await adminSupabase
@@ -151,7 +199,10 @@ export const submitContactService = async (
       captureServiceError(thankYouResult.reason, "submitContactService", { step: "thankYouEmail" });
     }
 
-    return { data };
+    return { data : {
+      ...data,
+      created_at: data.created_at
+    }};
   } catch (err) {
     captureServiceError(err, "submitContactService");
     return { error: "An unexpected error occurred while submitting contact request", status: 500 };
