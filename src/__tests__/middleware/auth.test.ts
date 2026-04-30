@@ -1,9 +1,9 @@
 import { authMiddleware } from "../../middleware/auth";
-import { getSupabase } from "../../db";
+import { verifyAccessToken } from "../../utils/crypto";
 import * as Sentry from "@sentry/cloudflare";
 
-jest.mock("../../db", () => ({
-  getSupabase: jest.fn(),
+jest.mock("../../utils/crypto", () => ({
+  verifyAccessToken: jest.fn(),
 }));
 
 jest.mock("@sentry/cloudflare", () => ({
@@ -22,7 +22,9 @@ describe("authMiddleware", () => {
         return undefined;
       }),
     },
-    env: {},
+    env: {
+      JWT_SECRET: "test-secret-key",
+    },
     set: jest.fn(),
     json: jest.fn((data: any, status: number) => ({ data, status })),
   });
@@ -30,25 +32,21 @@ describe("authMiddleware", () => {
   const mockNext = jest.fn();
 
   it("allows request with valid Bearer token", async () => {
-    const mockSupabaseClient = {
-      auth: {
-        getUser: jest.fn().mockResolvedValue({
-          data: { user: { id: "user-123", email: "test@example.com" } },
-          error: null,
-        }),
-      },
-    };
-
-    (getSupabase as jest.Mock).mockReturnValue(mockSupabaseClient);
+    (verifyAccessToken as jest.Mock).mockResolvedValue({
+      sub: "user-123",
+      role: "doctor",
+      orgId: "org-456",
+    });
 
     const ctx = createMockContext("Bearer valid-token") as any;
     await authMiddleware(ctx, mockNext);
 
     expect(ctx.req.header).toHaveBeenCalledWith("Authorization");
-    expect(mockSupabaseClient.auth.getUser).toHaveBeenCalledWith("valid-token");
+    expect(verifyAccessToken).toHaveBeenCalledWith("valid-token", "test-secret-key");
     expect(ctx.set).toHaveBeenCalledWith("user", {
       id: "user-123",
-      email: "test@example.com",
+      role: "doctor",
+      organizationId: "org-456",
     });
     expect(Sentry.setUser).toHaveBeenCalledWith({ id: "user-123" });
     expect(mockNext).toHaveBeenCalled();
@@ -72,16 +70,7 @@ describe("authMiddleware", () => {
   });
 
   it("blocks request with invalid token", async () => {
-    const mockSupabaseClient = {
-      auth: {
-        getUser: jest.fn().mockResolvedValue({
-          data: { user: null },
-          error: { message: "Invalid token" },
-        }),
-      },
-    };
-
-    (getSupabase as jest.Mock).mockReturnValue(mockSupabaseClient);
+    (verifyAccessToken as jest.Mock).mockResolvedValue(null);
 
     const ctx = createMockContext("Bearer invalid-token") as any;
     const result = await authMiddleware(ctx, mockNext);
@@ -94,16 +83,7 @@ describe("authMiddleware", () => {
   });
 
   it("blocks request with expired token", async () => {
-    const mockSupabaseClient = {
-      auth: {
-        getUser: jest.fn().mockResolvedValue({
-          data: { user: null },
-          error: { message: "Token has expired" },
-        }),
-      },
-    };
-
-    (getSupabase as jest.Mock).mockReturnValue(mockSupabaseClient);
+    (verifyAccessToken as jest.Mock).mockResolvedValue(null);
 
     const ctx = createMockContext("Bearer expired-token") as any;
     const result = await authMiddleware(ctx, mockNext);
@@ -115,61 +95,40 @@ describe("authMiddleware", () => {
     expect(mockNext).not.toHaveBeenCalled();
   });
 
-  it("handles Supabase getUser throwing an error", async () => {
-    const mockSupabaseClient = {
-      auth: {
-        getUser: jest.fn().mockRejectedValue(new Error("Network error")),
-      },
-    };
-
-    (getSupabase as jest.Mock).mockReturnValue(mockSupabaseClient);
-
-    const ctx = createMockContext("Bearer valid-token") as any;
-
-    await expect(async () => {
-      await authMiddleware(ctx, mockNext);
-    }).rejects.toThrow("Network error");
-
-    expect(mockNext).not.toHaveBeenCalled();
-  });
-
   it("strips 'Bearer ' prefix correctly from token", async () => {
-    const mockSupabaseClient = {
-      auth: {
-        getUser: jest.fn().mockResolvedValue({
-          data: { user: { id: "user-456", email: "test2@example.com" } },
-          error: null,
-        }),
-      },
-    };
-
-    (getSupabase as jest.Mock).mockReturnValue(mockSupabaseClient);
+    (verifyAccessToken as jest.Mock).mockResolvedValue({
+      sub: "user-456",
+      role: "staff",
+      orgId: null,
+    });
 
     const ctx = createMockContext("Bearer token-with-multiple-parts") as any;
     await authMiddleware(ctx, mockNext);
 
-    expect(mockSupabaseClient.auth.getUser).toHaveBeenCalledWith(
-      "token-with-multiple-parts"
+    expect(verifyAccessToken).toHaveBeenCalledWith(
+      "token-with-multiple-parts",
+      "test-secret-key"
     );
+    expect(ctx.set).toHaveBeenCalledWith("user", {
+      id: "user-456",
+      role: "staff",
+      organizationId: null,
+    });
   });
 
   it("handles Authorization header with extra whitespace", async () => {
-    const mockSupabaseClient = {
-      auth: {
-        getUser: jest.fn().mockResolvedValue({
-          data: { user: { id: "user-789", email: "test3@example.com" } },
-          error: null,
-        }),
-      },
-    };
-
-    (getSupabase as jest.Mock).mockReturnValue(mockSupabaseClient);
+    (verifyAccessToken as jest.Mock).mockResolvedValue({
+      sub: "user-789",
+      role: "doctor",
+      orgId: "org-123",
+    });
 
     const ctx = createMockContext("Bearer   token-with-spaces  ") as any;
     await authMiddleware(ctx, mockNext);
 
-    expect(mockSupabaseClient.auth.getUser).toHaveBeenCalledWith(
-      "  token-with-spaces  "
+    expect(verifyAccessToken).toHaveBeenCalledWith(
+      "  token-with-spaces  ",
+      "test-secret-key"
     );
   });
 });

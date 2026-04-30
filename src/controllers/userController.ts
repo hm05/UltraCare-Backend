@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabase, getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import {
@@ -15,7 +14,7 @@ export const getProfile = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await getProfileService(getSupabase(c.env), user.id);
+    const result = await getProfileService(c.env, user.id);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -30,7 +29,7 @@ export const createProfile = async (c: AppContext) => {
     const user = c.get("user");
     const json = await c.req.json().catch(() => ({}));
 
-    const result = await updateProfileService(getSupabaseAdmin(c.env), user.id, json);
+    const result = await updateProfileService(c.env, user.id, json);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -50,7 +49,7 @@ export const profilePicture = async (c: AppContext) => {
       return errorResponse(c, "No file provided", "No file provided", STATUS_CODES.BAD_REQUEST);
     }
 
-    const result = await uploadProfilePictureService(getSupabaseAdmin(c.env), c.env, user.id, file as File);
+    const result = await uploadProfilePictureService(c.env, user.id, file as File);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);

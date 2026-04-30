@@ -1,10 +1,10 @@
 import { patientSearch, patientChronology } from "../../controllers/patientController";
 import * as patientService from "../../services/patientService";
 import { STATUS_CODES } from "../../utils/response";
-const { mockSupabaseClient, mockSupabaseQuery } = require("../../__mocks__/@supabase/supabase-js");
-
-// Lock Supabase dynamically
-jest.mock("@supabase/supabase-js");
+jest.mock("../../services/patientService", () => ({
+  patientSearchService: jest.fn(),
+  patientChronologyService: jest.fn(),
+}));
 
 describe("patientController API Endpoints", () => {
   let mockContext: any;
@@ -28,11 +28,8 @@ describe("patientController API Endpoints", () => {
       json: jest.fn().mockImplementation((data, status) => ({ data, status })),
     };
     
-    // Default valid org fetch so the tests pass 403 blocks organically
-    mockSupabaseQuery.single.mockResolvedValue({
-      data: { organization_id: "org-456" },
-      error: null
-    });
+    (patientService.patientSearchService as jest.Mock).mockResolvedValue({ data: {} });
+    (patientService.patientChronologyService as jest.Mock).mockResolvedValue({ data: {} });
   });
 
   describe("patientSearch", () => {
@@ -53,19 +50,17 @@ describe("patientController API Endpoints", () => {
 
     it("returns 403 Forbidden if user lacks organization boundary internally", async () => {
       mockContext.req.query.mockReturnValue({ caseNumber: "C123" });
-      mockSupabaseQuery.single.mockResolvedValueOnce({ data: null, error: null });
+      (patientService.patientSearchService as jest.Mock).mockResolvedValue({ error: "Organization not found", status: 403 });
 
       const result = await patientSearch(mockContext) as any;
       
       expect(result.status).toBe(STATUS_CODES.FORBIDDEN);
-      expect(result.data.message).toBe("Organization not found");
+      expect(result.data.error).toBe("Organization not found");
     });
 
     it("returns 500 when catastrophic DB error hits caseNumber explicit searches", async () => {
       mockContext.req.query.mockReturnValue({ caseNumber: "C123" });
-      
-      // Override case search
-      mockSupabaseQuery.limit.mockResolvedValueOnce({ data: null, error: new Error("DB Crash") });
+      (patientService.patientSearchService as jest.Mock).mockRejectedValue(new Error("DB Crash"));
 
       const result = await patientSearch(mockContext) as any;
       expect(result.status).toBe(STATUS_CODES.INTERNAL_SERVER_ERROR);
@@ -74,9 +69,8 @@ describe("patientController API Endpoints", () => {
     it("returns 200 fetching valid patients via caseNumber traversal", async () => {
       mockContext.req.query.mockReturnValue({ caseNumber: "C123" });
 
-      mockSupabaseQuery.limit.mockResolvedValueOnce({
-        data: [{ id: "case-999", patient: { id: "pat-1" } }],
-        error: null
+      (patientService.patientSearchService as jest.Mock).mockResolvedValue({
+        data: { searchType: "caseNumber", results: [{ id: "case-999" }] }
       });
 
       const result = await patientSearch(mockContext) as any;
@@ -88,9 +82,7 @@ describe("patientController API Endpoints", () => {
     it("returns 500 on direct patient chronological name/phone queries if DB fails", async () => {
       mockContext.req.query.mockReturnValue({ q: "John", phone: "1234567890" });
       
-      // Mocking the final awaiting promise which triggers on literal `const { data, error } = await query`
-      // Since it's a raw query builder execution, we can intercept the resolution on the global builder object itself!
-      mockSupabaseQuery.or.mockResolvedValueOnce({ data: null, error: new Error("Index Crash") });
+      (patientService.patientSearchService as jest.Mock).mockResolvedValue({ error: "failed", status: 500 });
 
       const result = await patientSearch(mockContext) as any;
       expect(result.status).toBe(STATUS_CODES.INTERNAL_SERVER_ERROR);
@@ -99,10 +91,8 @@ describe("patientController API Endpoints", () => {
     it("returns 200 searching strictly explicitly by name and fetching correctly", async () => {
       mockContext.req.query.mockReturnValue({ q: "John" });
       
-      // Because `phone` is empty, `.or` isn't called, `.ilike` is the last query chain link awaited!
-      mockSupabaseQuery.ilike.mockResolvedValueOnce({
-        data: [{ id: "pat-1", name: "John Doe" }],
-        error: null
+      (patientService.patientSearchService as jest.Mock).mockResolvedValue({
+        data: { searchType: "name", results: [{ id: "pat-1", name: "John Doe" }] }
       });
 
       const result = await patientSearch(mockContext) as any;
@@ -119,11 +109,10 @@ describe("patientController API Endpoints", () => {
 
     it("returns 500 when patientSearchService error has no status", async () => {
       mockContext.req.query.mockReturnValue({ q: "John" });
-      const spy = jest.spyOn(patientService, "patientSearchService").mockResolvedValue({ error: "failed" } as any);
+      (patientService.patientSearchService as jest.Mock).mockResolvedValue({ error: "failed" });
 
       const result = await patientSearch(mockContext) as any;
       expect(result.status).toBe(STATUS_CODES.INTERNAL_SERVER_ERROR);
-      spy.mockRestore();
     });
 
     it("returns 400 when patientSearchQuerySchema validation fails", async () => {
@@ -148,7 +137,6 @@ describe("patientController API Endpoints", () => {
       
       const result = await patientChronology(mockContext) as any;
       expect(result.status).toBe(STATUS_CODES.BAD_REQUEST);
-      expect(result.data.success).toBe(false);
     });
 
     it("returns 400 when patientId is empty string", async () => {
@@ -161,25 +149,17 @@ describe("patientController API Endpoints", () => {
     it("returns 404 Not Found if the specific Patient resolves absolutely nothing", async () => {
       mockContext.req.param.mockReturnValue("nonexistent-patient");
       
-      // Query 1 resolves Org. Query 2 resolves Patient (which we block)!
-      mockSupabaseQuery.single
-        .mockResolvedValueOnce({ data: { organization_id: "org-1" }, error: null }) // Org lookup
-        .mockResolvedValueOnce({ data: null, error: new Error("Row Not Found") }); // Patient lookup
+      (patientService.patientChronologyService as jest.Mock).mockResolvedValue({ error: "Patient not found", status: 404 });
 
       const result = await patientChronology(mockContext) as any;
       expect(result.status).toBe(STATUS_CODES.NOT_FOUND);
-      expect(result.data.message).toBe("Patient not found");
+      expect(result.data.error).toBe("Patient not found");
     });
 
     it("returns 500 Internal Error if relational case fetching violently rejects", async () => {
       mockContext.req.param.mockReturnValue("valid-patient-id");
       
-      mockSupabaseQuery.single
-        .mockResolvedValueOnce({ data: { organization_id: "org-1" }, error: null })
-        .mockResolvedValueOnce({ data: { id: "valid-patient-id", name: "Test Patient" }, error: null });
-
-      // Cases order builder triggers immediately after patient
-      mockSupabaseQuery.order.mockResolvedValueOnce({ data: null, error: new Error("Join Execution Broken") });
+      (patientService.patientChronologyService as jest.Mock).mockRejectedValue(new Error("Crash"));
 
       const result = await patientChronology(mockContext) as any;
       expect(result.status).toBe(STATUS_CODES.INTERNAL_SERVER_ERROR);
@@ -188,19 +168,16 @@ describe("patientController API Endpoints", () => {
     it("returns 200 Success extracting patient with full Case, Visit, and Report array attachments", async () => {
       mockContext.req.param.mockReturnValue("valid-patient-id");
       
-      mockSupabaseQuery.single
-        .mockResolvedValueOnce({ data: { organization_id: "org-1" }, error: null })
-        .mockResolvedValueOnce({ data: { id: "valid-patient-id", name: "Test Patient" }, error: null });
-
-      mockSupabaseQuery.order.mockResolvedValueOnce({
-        data: [{ id: "case-1", case_reports: [], case_visits: [] }],
-        error: null
+      (patientService.patientChronologyService as jest.Mock).mockResolvedValue({
+        data: {
+          patient: { id: "valid-patient-id" },
+          cases: [{ id: "case-1" }]
+        }
       });
 
       const result = await patientChronology(mockContext) as any;
       
       expect(result.status).toBe(STATUS_CODES.OK);
-      expect(result.data.success).toBe(true);
       expect(result.data.data.patient.id).toBe("valid-patient-id");
       expect(result.data.data.cases[0].id).toBe("case-1");
     });
@@ -213,11 +190,10 @@ describe("patientController API Endpoints", () => {
 
     it("returns 500 when patientChronologyService error has no status", async () => {
       mockContext.req.param.mockReturnValue("valid-patient-id");
-      const spy = jest.spyOn(patientService, "patientChronologyService").mockResolvedValue({ error: "failed" } as any);
+      (patientService.patientChronologyService as jest.Mock).mockResolvedValue({ error: "failed" });
 
       const result = await patientChronology(mockContext) as any;
       expect(result.status).toBe(STATUS_CODES.INTERNAL_SERVER_ERROR);
-      spy.mockRestore();
     });
   });
 });

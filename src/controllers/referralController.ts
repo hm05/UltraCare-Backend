@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import {
@@ -12,8 +11,10 @@ import {
   listReferralDoctorsService,
   getReferralReportService,
   exportReferralDoctorPDFService,
+  exportReferralDoctorExcelService,
   exportReferralDashboardService,
   deleteReferralDoctorService,
+  updateReferralDoctorService,
 } from "../services/referralService";
 
 type AppContext = Context<AppBindings>;
@@ -26,7 +27,7 @@ export const registerReferralDoctor = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await registerReferralDoctorService(getSupabaseAdmin(c.env), user.id, parsed.data);
+    const result = await registerReferralDoctorService(c.env, user.id, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", result.status ?? STATUS_CODES.OK);
@@ -40,7 +41,7 @@ export const listReferralDoctors = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await listReferralDoctorsService(getSupabaseAdmin(c.env), user.id);
+    const result = await listReferralDoctorsService(c.env, user.id);
     if (result.error){
       return errorResponse(
         c, 
@@ -69,7 +70,7 @@ export const getReferralReport = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await getReferralReportService(
-      getSupabaseAdmin(c.env),
+      c.env,
       user.id,
       doctorId,
       parsed.data.startDate,
@@ -98,7 +99,7 @@ export const exportReferralDoctorPDF = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await exportReferralDoctorPDFService(
-      getSupabaseAdmin(c.env),
+      c.env,
       user.id,
       doctorId,
       query.startDate,
@@ -119,6 +120,36 @@ export const exportReferralDoctorPDF = async (c: AppContext) => {
   }
 };
 
+export const exportReferralDoctorExcel = async (c: AppContext) => {
+  try {
+    const doctorId = c.req.param("doctorId");
+    if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
+
+    const query = c.req.query();
+    const user = c.get("user");
+
+    const result = await exportReferralDoctorExcelService(
+      c.env,
+      user.id,
+      doctorId,
+      query.startDate,
+      query.endDate,
+    );
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
+
+    return new Response(result.data!.buffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${result.data!.filename}"`,
+      },
+    });
+  } catch (err) {
+    captureServiceError(err, "exportReferralDoctorExcel");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
+  }
+};
+
 export const exportReferralDashboard = async (c: AppContext) => {
   try {
     const query = c.req.query();
@@ -126,7 +157,7 @@ export const exportReferralDashboard = async (c: AppContext) => {
     const user = c.get("user");
 
     const result = await exportReferralDashboardService(
-      getSupabaseAdmin(c.env),
+      c.env,
       user.id,
       format,
       query.startDate,
@@ -153,12 +184,30 @@ export const deleteReferralDoctor = async (c: AppContext) => {
     if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
-    const result = await deleteReferralDoctorService(getSupabaseAdmin(c.env), user.id, doctorId);
+    const result = await deleteReferralDoctorService(c.env, user.id, doctorId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
     captureServiceError(err, "deleteReferralDoctor");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
+  }
+};
+
+export const updateReferralDoctor = async (c: AppContext) => {
+  try {
+    const doctorId = c.req.param("doctorId");
+    if (!doctorId) return errorResponse(c, "doctorId is required", "doctorId is required", STATUS_CODES.BAD_REQUEST);
+
+    const body = await c.req.json().catch(() => ({}));
+    const user = c.get("user");
+
+    const result = await updateReferralDoctorService(c.env, user.id, doctorId, body);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
+
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
+  } catch (err) {
+    captureServiceError(err, "updateReferralDoctor");
     return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };

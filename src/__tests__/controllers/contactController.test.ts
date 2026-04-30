@@ -1,9 +1,6 @@
 import { submitContact } from "../../controllers/contactController";
 import * as contactService from "../../services/contactService";
 
-jest.mock("../../db", () => ({
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/contactService", () => ({
   submitContactService: jest.fn(),

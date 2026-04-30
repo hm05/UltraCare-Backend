@@ -1,9 +1,6 @@
 import { getDoctorDashboard, getStaffDashboard } from "../../controllers/dashboardController";
 import * as dashboardService from "../../services/dashboardService";
 
-jest.mock("../../db", () => ({
-  getSupabase: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/dashboardService", () => ({
   getDoctorDashboardService: jest.fn(),

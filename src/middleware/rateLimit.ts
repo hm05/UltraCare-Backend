@@ -70,7 +70,6 @@ export async function checkKvRateLimit(
   } catch (err) {
     // KV error — fail-open with a warning log
     captureServiceError(err, "checkKvRateLimit", { step: "kvRead" });
-    console.error("[RateLimit] KV error, failing open:", err);
     return { allowed: true, remaining: limit };
   }
 }

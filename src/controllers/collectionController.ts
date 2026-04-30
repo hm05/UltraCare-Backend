@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import { dateRangeQuerySchema, modifiedCollectionExportSchema } from "../schemas/referral";
@@ -8,7 +7,6 @@ import {
   getCollectionInformationService,
   exportCollectionPDFService,
   exportCollectionExcelService,
-  exportCollectionMarkdownService,
   exportModifiedCollectionService,
 } from "../services/collectionService";
 
@@ -23,11 +21,10 @@ export const getCollectionInformation = async (c: AppContext) => {
     });
     if (!parsed.success) return validationError(c, parsed.error);
 
-    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
     const result = await getCollectionInformationService(
-      supabase,
+      c.env,
       user.id,
       parsed.data.startDate,
       parsed.data.endDate,
@@ -44,10 +41,9 @@ export const getCollectionInformation = async (c: AppContext) => {
 export const exportCollectionPDF = async (c: AppContext) => {
   try {
     const query = c.req.query();
-    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
-    const result = await exportCollectionPDFService(supabase, user.id, query.startDate, query.endDate);
+    const result = await exportCollectionPDFService(c.env, user.id, query.startDate, query.endDate);
     if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.content, {
@@ -66,10 +62,9 @@ export const exportCollectionPDF = async (c: AppContext) => {
 export const exportCollectionExcel = async (c: AppContext) => {
   try {
     const query = c.req.query();
-    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
-    const result = await exportCollectionExcelService(supabase, user.id, query.startDate, query.endDate);
+    const result = await exportCollectionExcelService(c.env, user.id, query.startDate, query.endDate);
     if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.content, {
@@ -85,27 +80,6 @@ export const exportCollectionExcel = async (c: AppContext) => {
   }
 };
 
-export const exportCollectionMarkdown = async (c: AppContext) => {
-  try {
-    const query = c.req.query();
-    const supabase = getSupabaseAdmin(c.env);
-    const user = c.get("user");
-
-    const result = await exportCollectionMarkdownService(supabase, user.id, query.startDate, query.endDate);
-    if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
-
-    return new Response(result.data!.content, {
-      status: 200,
-      headers: {
-        "Content-Type": result.data!.contentType,
-        "Content-Disposition": `attachment; filename="${result.data!.filename}"`,
-      },
-    });
-  } catch (err) {
-    captureServiceError(err, "exportCollectionMarkdown");
-    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
-  }
-};
 
 export const exportModifiedCollection = async (c: AppContext) => {
   try {
@@ -113,10 +87,9 @@ export const exportModifiedCollection = async (c: AppContext) => {
     const parsed = modifiedCollectionExportSchema.safeParse(json);
     if (!parsed.success) return validationError(c, parsed.error);
 
-    const supabase = getSupabaseAdmin(c.env);
     const user = c.get("user");
 
-    const result = await exportModifiedCollectionService(supabase, user.id, {
+    const result = await exportModifiedCollectionService(c.env, user.id, {
       ...parsed.data,
       targetAmount: (json as any).targetAmount,
     });

@@ -8,9 +8,6 @@ import {
 } from "../../controllers/referralController";
 import * as referralService from "../../services/referralService";
 
-jest.mock("../../db", () => ({
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/referralService", () => ({
   registerReferralDoctorService: jest.fn(),

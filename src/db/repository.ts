@@ -3,7 +3,7 @@ import type { DrizzleDatabase } from "./drizzle";
 import * as schema from "./schema";
 
 const TABLES_WITH_ORG_ID = new Set<string>([
-  "profiles",
+  "users",
   "patients",
   "cases",
   "organizationSettings",
@@ -12,7 +12,7 @@ const TABLES_WITH_ORG_ID = new Set<string>([
   "activityLogs",
 ]);
 
-type OrgFilteredTable = "profiles" | "patients" | "cases" | "organizationSettings" | "reportTemplates" | "referralDoctors" | "activityLogs";
+type OrgFilteredTable = "users" | "patients" | "cases" | "organizationSettings" | "reportTemplates" | "referralDoctors" | "activityLogs";
 
 export interface OrgRepository {
   query: any;
@@ -99,7 +99,15 @@ export function createOrgRepository(
     select: db.select.bind(db),
 
     insert(table: any) {
+      const tableName = Object.keys(schema).find((key) => (schema as any)[key] === table);
+      const hasOrgId = tableName && TABLES_WITH_ORG_ID.has(tableName as OrgFilteredTable);
+
       const builder = db.insert(table);
+
+      if (!hasOrgId) {
+        return builder;
+      }
+
       return {
         ...builder,
         values: (data: any | any[]) => {
@@ -114,7 +122,15 @@ export function createOrgRepository(
     },
 
     update(table: any) {
+      const tableName = Object.keys(schema).find((key) => (schema as any)[key] === table);
+      const hasOrgId = tableName && TABLES_WITH_ORG_ID.has(tableName as OrgFilteredTable);
+
       const builder = db.update(table);
+
+      if (!hasOrgId) {
+        return builder;
+      }
+
       const originalSet = builder.set.bind(builder);
 
       return {
@@ -134,7 +150,15 @@ export function createOrgRepository(
     },
 
     delete(table: any) {
+      const tableName = Object.keys(schema).find((key) => (schema as any)[key] === table);
+      const hasOrgId = tableName && TABLES_WITH_ORG_ID.has(tableName as OrgFilteredTable);
+
       const builder = db.delete(table);
+
+      if (!hasOrgId) {
+        return builder;
+      }
+
       const originalWhere = builder.where.bind(builder);
 
       return {

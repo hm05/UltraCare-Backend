@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import { contactRequestSchema } from "../schemas/contact";
@@ -17,7 +16,7 @@ export const submitContact = async (c: AppContext) => {
       return validationError(c, parsed.error);
     }
 
-    const result = await submitContactService(getSupabaseAdmin(c.env), c.env, parsed.data);
+    const result = await submitContactService(c.env, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), (result.status as any) ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(

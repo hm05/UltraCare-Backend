@@ -1,53 +1,14 @@
 import { createMiddleware } from "hono/factory";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
-import { captureServiceError } from "../utils/sentry";
 
-// Assumes a `role` column exists on the `profiles` table and that:
-// - staff have role = 'staff'
-// - doctors/admins have role = 'doctor' or 'admin'.
-
-async function getUserRole(c: Parameters<ReturnType<typeof createMiddleware<AppBindings>>>[0]) {
+export const doctorOnly = createMiddleware<AppBindings>(async (c, next) => {
   const user = c.get("user");
 
   if (!user?.id) {
-    return { role: null as string | null, errorResponse: c.json({ error: "Unauthorized" }, 401) };
+    return c.json({ error: "Unauthorized" }, 401);
   }
 
-  const supabase = getSupabaseAdmin(c.env);
-
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (error) {
-    captureServiceError(error, "getUserRole");
-    return {
-      role: null as string | null,
-      errorResponse: c.json({ error: "Unable to verify permissions" }, 500),
-    };
-  }
-
-  if (!data?.role) {
-    return {
-      role: null as string | null,
-      errorResponse: c.json({ error: "Forbidden" }, 403),
-    };
-  }
-
-  return { role: data.role as string, errorResponse: null };
-}
-
-export const doctorOnly = createMiddleware<AppBindings>(async (c, next) => {
-  const { role, errorResponse } = await getUserRole(c);
-
-  if (errorResponse) {
-    return errorResponse;
-  }
-
-  if (role !== "doctor" && role !== "admin") {
+  if (user.role !== "doctor" && user.role !== "admin") {
     return c.json({ error: "Forbidden" }, 403);
   }
 
@@ -55,17 +16,15 @@ export const doctorOnly = createMiddleware<AppBindings>(async (c, next) => {
 });
 
 export const staffOnly = createMiddleware<AppBindings>(async (c, next) => {
-  const { role, errorResponse } = await getUserRole(c);
+  const user = c.get("user");
 
-  if (errorResponse) {
-    return errorResponse;
+  if (!user?.id) {
+    return c.json({ error: "Unauthorized" }, 401);
   }
 
-  if (role !== "staff") {
+  if (user.role !== "staff") {
     return c.json({ error: "Forbidden" }, 403);
   }
 
   await next();
 });
-
-

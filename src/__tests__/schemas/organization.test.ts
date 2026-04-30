@@ -1,7 +1,7 @@
 import {
   organizationSetupSchema,
   organizationPricingSchema,
-  createStaffSchema,
+  createUserSchema,
 } from "../../schemas/organization";
 
 describe("organization schemas", () => {
@@ -89,83 +89,62 @@ describe("organization schemas", () => {
     });
   });
 
-  describe("createStaffSchema", () => {
-    it("passes with valid username, password, firstName, and lastName", () => {
-      const result = createStaffSchema.safeParse({
+  describe("createUserSchema", () => {
+    it("passes with valid username and password", () => {
+      const result = createUserSchema.safeParse({
         username: "user_name123",
         password: "password123",
-        firstName: "John",
-        lastName: "Doe",
       });
 
       expect(result.success).toBe(true);
     });
 
     it("fails with username shorter than 3 chars", () => {
-      const result = createStaffSchema.safeParse({
+      const result = createUserSchema.safeParse({
         username: "ab",
         password: "password123",
-        firstName: "John",
-        lastName: "Doe",
       });
 
       expect(result.success).toBe(false);
     });
 
     it("fails with username longer than 30 chars", () => {
-      const result = createStaffSchema.safeParse({
+      const result = createUserSchema.safeParse({
         username: "a".repeat(31),
         password: "password123",
-        firstName: "John",
-        lastName: "Doe",
       });
 
       expect(result.success).toBe(false);
     });
 
     it("fails with special chars in username", () => {
-      const result = createStaffSchema.safeParse({
+      const result = createUserSchema.safeParse({
         username: "user@name",
         password: "password123",
-        firstName: "John",
-        lastName: "Doe",
       });
 
       expect(result.success).toBe(false);
     });
 
     it("fails with password shorter than 8 chars", () => {
-      const result = createStaffSchema.safeParse({
+      const result = createUserSchema.safeParse({
         username: "user_name",
         password: "pass",
-        firstName: "John",
-        lastName: "Doe",
       });
 
       expect(result.success).toBe(false);
     });
 
-    it("salary is optional", () => {
-      const result = createStaffSchema.safeParse({
+    it("changePasswordOnLogin defaults to false", () => {
+      const result = createUserSchema.safeParse({
         username: "user_name",
         password: "password123",
-        firstName: "John",
-        lastName: "Doe",
       });
 
       expect(result.success).toBe(true);
-    });
-
-    it("fails when salary is negative", () => {
-      const result = createStaffSchema.safeParse({
-        username: "user_name",
-        password: "password123",
-        firstName: "John",
-        lastName: "Doe",
-        salary: -1,
-      });
-
-      expect(result.success).toBe(false);
+      if (result.success) {
+        expect(result.data.changePasswordOnLogin).toBe(false);
+      }
     });
   });
 });

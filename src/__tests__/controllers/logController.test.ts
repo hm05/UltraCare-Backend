@@ -1,9 +1,6 @@
 import { getOrganizationLogs } from "../../controllers/logController";
 import * as logService from "../../services/logService";
 
-jest.mock("../../db", () => ({
-	getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/logService", () => ({
 	getOrganizationLogsService: jest.fn(),

@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import { z } from "zod";
@@ -68,7 +67,7 @@ export const listReports = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await listReportsService(getSupabaseAdmin(c.env), user.id, caseId);
+    const result = await listReportsService(c.env, user.id, caseId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -86,7 +85,7 @@ export const getReport = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await getReportService(getSupabaseAdmin(c.env), user.id, reportId);
+    const result = await getReportService(c.env, user.id, reportId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -109,7 +108,7 @@ export const createReport = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await createReportService(getSupabaseAdmin(c.env), user.id, caseId, parsed.data);
+    const result = await createReportService(c.env, user.id, caseId, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Resource created successfully", STATUS_CODES.CREATED);
@@ -133,7 +132,7 @@ export const updateReport = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await updateReportService(getSupabaseAdmin(c.env), user.id, reportId, parsed.data);
+    const result = await updateReportService(c.env, user.id, reportId, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -157,7 +156,7 @@ export const updateReportStatus = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await updateReportStatusService(getSupabaseAdmin(c.env), user.id, reportId, parsed.data.status);
+    const result = await updateReportStatusService(c.env, user.id, reportId, parsed.data.status);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -180,7 +179,7 @@ export const addReportImage = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await addReportImageService(getSupabaseAdmin(c.env), user.id, reportId, parsed.data);
+    const result = await addReportImageService(c.env, user.id, reportId, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Resource created successfully", STATUS_CODES.CREATED);
@@ -204,7 +203,7 @@ export const updateReportImage = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await updateReportImageService(getSupabaseAdmin(c.env), user.id, reportId, imageId, parsed.data);
+    const result = await updateReportImageService(c.env, user.id, reportId, imageId, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -222,7 +221,7 @@ export const deleteReportImage = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await deleteReportImageService(getSupabaseAdmin(c.env), user.id, reportId, imageId);
+    const result = await deleteReportImageService(c.env, user.id, reportId, imageId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -245,7 +244,7 @@ export const reorderReportImages = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await reorderReportImagesService(getSupabaseAdmin(c.env), user.id, reportId, parsed.data.imageIds);
+    const result = await reorderReportImagesService(c.env, user.id, reportId, parsed.data.imageIds);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);

@@ -1,11 +1,9 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import {
-  exportReportHtmlService,
-  exportReportMarkdownService,
+  exportReportPdfService,
   emailReportService,
   printPatientReportService,
   updateReportImageService,
@@ -15,7 +13,7 @@ import {
 
 type AppContext = Context<AppBindings>;
 
-export const exportReportHtml = async (c: AppContext) => {
+export const exportReportPdf = async (c: AppContext) => {
   try {
     const caseId = c.req.param("caseId");
     const reportId = c.req.param("reportId");
@@ -23,7 +21,7 @@ export const exportReportHtml = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await exportReportHtmlService(getSupabaseAdmin(c.env), user.id, user.email ?? "", caseId, reportId);
+    const result = await exportReportPdfService(c.env, user.id, user.email ?? "", caseId, reportId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.html, {
@@ -34,31 +32,7 @@ export const exportReportHtml = async (c: AppContext) => {
       },
     });
   } catch (err) {
-    captureServiceError(err, "exportReportHtml");
-    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
-  }
-};
-
-export const exportReportMarkdown = async (c: AppContext) => {
-  try {
-    const caseId = c.req.param("caseId");
-    const reportId = c.req.param("reportId");
-    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
-
-    const user = c.get("user");
-
-    const result = await exportReportMarkdownService(getSupabaseAdmin(c.env), user.id, user.email ?? "", caseId, reportId);
-    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
-
-    return new Response(result.data!.md, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/markdown; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${result.data!.filename}"`,
-      },
-    });
-  } catch (err) {
-    captureServiceError(err, "exportReportMarkdown");
+    captureServiceError(err, "exportReportPdf");
     return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
@@ -75,15 +49,10 @@ export const emailReport = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    try {
-      const result = await emailReportService(getSupabaseAdmin(c.env), c.env, user.id, user.email ?? "", caseId, reportId, toEmail);
-      if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
+    const result = await emailReportService(c.env, user.id, user.email ?? "", caseId, reportId, toEmail);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
-      return successResponse(c, result.data, "Success", STATUS_CODES.OK);
-    } catch (err: any) {
-      captureServiceError(err, "emailReport");
-      return errorResponse(c, err.message, "Failed to send email", STATUS_CODES.INTERNAL_SERVER_ERROR);
-    }
+    return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
     captureServiceError(err, "emailReport");
     return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
@@ -98,7 +67,7 @@ export const printPatientReport = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await printPatientReportService(getSupabaseAdmin(c.env), user.id, user.email ?? "", caseId, reportId);
+    const result = await printPatientReportService(c.env, user.id, user.email ?? "", caseId, reportId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.html, {
@@ -123,7 +92,7 @@ export const updateReportImage = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await updateReportImageService(getSupabaseAdmin(c.env), user.id, caseId, reportId, imageUrl);
+    const result = await updateReportImageService(c.env, user.id, caseId, reportId, imageUrl);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -145,7 +114,7 @@ export const updateReportDescription = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await updateReportDescriptionService(getSupabaseAdmin(c.env), user.id, caseId, reportId, description);
+    const result = await updateReportDescriptionService(c.env, user.id, caseId, reportId, description);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -175,7 +144,7 @@ export const exportFormF = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await exportFormFService(getSupabaseAdmin(c.env), user.id, caseId);
+    const result = await exportFormFService(c.env, user.id, caseId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return new Response(result.data!.html, {

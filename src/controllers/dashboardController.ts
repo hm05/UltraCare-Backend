@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabase } from "../db";
 import { successResponse, errorResponse, STATUS_CODES } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import {
@@ -14,7 +13,7 @@ export const getDoctorDashboard = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await getDoctorDashboardService(getSupabase(c.env), user.id);
+    const result = await getDoctorDashboardService(c.env, user.id);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -28,7 +27,7 @@ export const getStaffDashboard = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await getStaffDashboardService(getSupabase(c.env), user.id);
+    const result = await getStaffDashboardService(c.env, user.id);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);

@@ -1,6 +1,5 @@
 import {
-  exportReportHtml,
-  exportReportMarkdown,
+  exportReportPdf,
   emailReport,
   printPatientReport,
   updateReportImage,
@@ -9,13 +8,9 @@ import {
 } from "../../controllers/reportExportController";
 import * as reportExportService from "../../services/reportExportService";
 
-jest.mock("../../db", () => ({
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/reportExportService", () => ({
-  exportReportHtmlService: jest.fn(),
-  exportReportMarkdownService: jest.fn(),
+  exportReportPdfService: jest.fn(),
   emailReportService: jest.fn(),
   printPatientReportService: jest.fn(),
   updateReportImageService: jest.fn(),
@@ -36,65 +31,34 @@ const makeCtx = () => ({
 describe("reportExportController", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("exportReportHtml returns file response", async () => {
+  it("exportReportPdf returns file response", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportHtmlService as jest.Mock).mockResolvedValue({ data: { html: "<h1>x</h1>", filename: "x.html" } });
-    const res = await exportReportHtml(ctx);
+    (reportExportService.exportReportPdfService as jest.Mock).mockResolvedValue({ data: { html: "<h1>x</h1>", filename: "x.pdf" } });
+    const res = await exportReportPdf(ctx);
     expect(res.status).toBe(200);
   });
 
-  it("exportReportHtml returns 400 when ids are missing", async () => {
+  it("exportReportPdf returns 400 when ids are missing", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("");
-    const res = await exportReportHtml(ctx);
+    const res = await exportReportPdf(ctx);
     expect(res.status).toBe(400);
   });
 
-  it("exportReportHtml returns service error status", async () => {
+  it("exportReportPdf returns service error status", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportHtmlService as jest.Mock).mockResolvedValue({ error: "denied", status: 403 });
-    const res = await exportReportHtml(ctx);
+    (reportExportService.exportReportPdfService as jest.Mock).mockResolvedValue({ error: "denied", status: 403 });
+    const res = await exportReportPdf(ctx);
     expect(res.status).toBe(403);
   });
 
-  it("exportReportHtml falls back to 500 when service status is missing", async () => {
+  it("exportReportPdf falls back to 500 when service status is missing", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportHtmlService as jest.Mock).mockResolvedValue({ error: "denied" });
-    const res = await exportReportHtml(ctx);
-    expect(res.status).toBe(500);
-  });
-
-  it("exportReportMarkdown returns file response", async () => {
-    const ctx = makeCtx() as any;
-    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportMarkdownService as jest.Mock).mockResolvedValue({ data: { md: "# x", filename: "x.md" } });
-    const res = await exportReportMarkdown(ctx);
-    expect(res.status).toBe(200);
-  });
-
-  it("exportReportMarkdown returns 400 when ids are missing", async () => {
-    const ctx = makeCtx() as any;
-    ctx.req.param.mockReturnValue("");
-    const res = await exportReportMarkdown(ctx);
-    expect(res.status).toBe(400);
-  });
-
-  it("exportReportMarkdown returns service error status", async () => {
-    const ctx = makeCtx() as any;
-    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportMarkdownService as jest.Mock).mockResolvedValue({ error: "failed", status: 500 });
-    const res = await exportReportMarkdown(ctx);
-    expect(res.status).toBe(500);
-  });
-
-  it("exportReportMarkdown returns 500 when service throws", async () => {
-    const ctx = makeCtx() as any;
-    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportMarkdownService as jest.Mock).mockRejectedValue(new Error("boom"));
-    const res = await exportReportMarkdown(ctx);
+    (reportExportService.exportReportPdfService as jest.Mock).mockResolvedValue({ error: "denied" });
+    const res = await exportReportPdf(ctx);
     expect(res.status).toBe(500);
   });
 
@@ -302,11 +266,11 @@ describe("reportExportController", () => {
     expect(res.status).toBe(400);
   });
 
-  it("exportReportHtml returns 500 when service throws", async () => {
+  it("exportReportPdf returns 500 when service throws", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    jest.spyOn(reportExportService, "exportReportHtmlService").mockRejectedValueOnce(new Error("unexpected crash"));
-    const res = await exportReportHtml(ctx);
+    jest.spyOn(reportExportService, "exportReportPdfService").mockRejectedValueOnce(new Error("unexpected crash"));
+    const res = await exportReportPdf(ctx);
     expect(res.status).toBe(500);
   });
 
@@ -351,30 +315,13 @@ describe("reportExportController", () => {
     expect(res.status).toBe(500);
   });
 
-  it("exportReportHtml uses empty string when user email is null", async () => {
+  it("exportReportPdf uses empty string when user email is null", async () => {
     const ctx = makeCtx() as any;
     ctx.get.mockReturnValue({ id: "user-1", email: null });
     ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportHtmlService as jest.Mock).mockResolvedValue({ data: { html: "<h1>x</h1>", filename: "x.html" } });
-    const res = await exportReportHtml(ctx);
+    (reportExportService.exportReportPdfService as jest.Mock).mockResolvedValue({ data: { html: "<h1>x</h1>", filename: "x.pdf" } });
+    const res = await exportReportPdf(ctx);
     expect(res.status).toBe(200);
-  });
-
-  it("exportReportMarkdown uses empty string when user email is null", async () => {
-    const ctx = makeCtx() as any;
-    ctx.get.mockReturnValue({ id: "user-1", email: null });
-    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportMarkdownService as jest.Mock).mockResolvedValue({ data: { md: "# x", filename: "x.md" } });
-    const res = await exportReportMarkdown(ctx);
-    expect(res.status).toBe(200);
-  });
-
-  it("exportReportMarkdown falls back to 500 when service status is missing", async () => {
-    const ctx = makeCtx() as any;
-    ctx.req.param.mockImplementation((k: string) => (k === "caseId" ? "case-1" : "rep-1"));
-    (reportExportService.exportReportMarkdownService as jest.Mock).mockResolvedValue({ error: "failed" });
-    const res = await exportReportMarkdown(ctx);
-    expect(res.status).toBe(500);
   });
 
   it("emailReport falls back to 500 when service status is missing", async () => {

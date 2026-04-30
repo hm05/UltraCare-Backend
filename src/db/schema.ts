@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, boolean, timestamp, numeric, integer, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, boolean, timestamp, numeric, integer, jsonb, date } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -9,47 +9,81 @@ export const organizations = pgTable("organizations", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name"),
   address: text("address"),
-  phone: text("phone"),
   email: text("email"),
   logoUrl: text("logo_url"),
   registrationNumber: text("registration_number"),
   website: text("website"),
   formFImageUrl: text("form_f_image_url"),
   formFConfig: jsonb("form_f_config"),
+  phone: text("phone"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const organizationSettings = pgTable("organization_settings", {
+export const doctors = pgTable("doctors", {
   id: uuid("id").defaultRandom().primaryKey(),
-  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
-  sonographyPrice: numeric("sonography_price"),
-  obsSonographyPrice: numeric("obs_sonography_price"),
-  ctPrice: numeric("ct_price"),
-  mriPrice: numeric("mri_price"),
-  xrayPrice: numeric("xray_price"),
-  defaultPrice: numeric("default_price"),
-});
-
-export const profiles = pgTable("profiles", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  email: text("email"),
-  username: text("username"),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
   firstName: text("first_name"),
   lastName: text("last_name"),
   phone: text("phone"),
-  role: text("role"),
-  salary: numeric("salary"),
-  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
   profilePictureUrl: text("profile_picture_url"),
+  specialization: text("specialization"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const staff = pgTable("staff", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  phone: text("phone"),
+  birthday: date("birthday"),
+  salary: numeric("salary"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const staffAttendance = pgTable("staff_attendance", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  staffId: uuid("staff_id").notNull().references(() => staff.id, { onDelete: "cascade" }),
+  date: timestamp("date").notNull(),
+  status: text("status").notNull(), // e.g. 'absent'
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const organizationSettings = pgTable("organization_settings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+  servicesPricing: jsonb("services_pricing"),
+});
+
+export const users = pgTable("users", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  email: text("email").unique(),
+  passwordHash: text("password_hash"),
+  emailVerified: boolean("email_verified").default(false),
+  username: text("username"),
+  role: text("role"),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
   changePasswordOnLogin: boolean("change_password_on_login"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+export const refreshTokens = pgTable("refresh_tokens", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  revokedAt: timestamp("revoked_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const patients = pgTable("patients", {
   id: uuid("id").defaultRandom().primaryKey(),
-  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
   name: text("name"),
   sex: text("sex"),
   dateOfBirth: timestamp("date_of_birth"),
@@ -64,11 +98,7 @@ export const patients = pgTable("patients", {
   guardianName: text("guardian_name"),
   phone: text("phone"),
   alternatePhone: text("alternate_phone"),
-  numberOfBoys: integer("number_of_boys"),
-  numberOfGirls: integer("number_of_girls"),
-  lmp: timestamp("lmp"),
-  pregnancyWeeks: integer("pregnancy_weeks"),
-  pregnancyDays: integer("pregnancy_days"),
+  medicalHistory: jsonb("medical_history"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -76,30 +106,21 @@ export const patients = pgTable("patients", {
 export const cases = pgTable("cases", {
   id: uuid("id").defaultRandom().primaryKey(),
   caseNumber: text("case_number"),
-  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
   patientId: uuid("patient_id").notNull().references(() => patients.id, { onDelete: "cascade" }),
   serviceType: text("service_type"),
   referredBy: text("referred_by"),
-  attendingStaff: text("attending_staff"),
+  attendingStaffId: uuid("attending_staff_id").references(() => staff.id, { onDelete: "set null" }),
   amount: numeric("amount"),
   paymentMode: text("payment_mode"),
   referralDoctorId: uuid("referral_doctor_id").references(() => referralDoctors.id, { onDelete: "set null" }),
   isDeleted: boolean("is_deleted").default(false),
   formFGenerated: boolean("form_f_generated").default(false),
   formFGeneratedAt: timestamp("form_f_generated_at"),
-  formFGeneratedBy: uuid("form_f_generated_by").references(() => profiles.id, { onDelete: "set null" }),
+  formFGeneratedBy: uuid("form_f_generated_by").references(() => users.id, { onDelete: "set null" }),
+  createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
-});
-
-export const caseVisits = pgTable("case_visits", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  caseId: uuid("case_id").notNull().references(() => cases.id, { onDelete: "cascade" }),
-  visitedAt: timestamp("visited_at"),
-  notes: text("notes"),
-  amount: numeric("amount"),
-  paymentMode: text("payment_mode"),
-  createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const caseReports = pgTable("case_reports", {
@@ -113,52 +134,36 @@ export const caseReports = pgTable("case_reports", {
   reportType: text("report_type"),
   status: text("status"),
   imageUrl: text("image_url"),
-  lastEditedBy: uuid("last_edited_by").references(() => profiles.id, { onDelete: "set null" }),
+  lastEditedBy: uuid("last_edited_by").references(() => users.id, { onDelete: "set null" }),
   lastEditedAt: timestamp("last_edited_at"),
   signedAt: timestamp("signed_at"),
-  signedBy: uuid("signed_by").references(() => profiles.id, { onDelete: "set null" }),
+  signedBy: uuid("signed_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-export const casePayments = pgTable("case_payments", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  caseId: uuid("case_id").notNull().references(() => cases.id, { onDelete: "cascade" }),
-  amount: numeric("amount"),
-  mode: text("mode"),
-  paidAt: timestamp("paid_at"),
-  notes: text("notes"),
-  createdAt: timestamp("created_at").defaultNow(),
-});
-
-export const reportDocuments = pgTable("report_documents", {
+export const reportAttachments = pgTable("report_attachments", {
   id: uuid("id").defaultRandom().primaryKey(),
   caseId: uuid("case_id").notNull().references(() => cases.id, { onDelete: "cascade" }),
   reportId: uuid("report_id").references(() => caseReports.id, { onDelete: "cascade" }),
+  attachmentType: text("attachment_type"),
   fileUrl: text("file_url"),
   fileName: text("file_name"),
   fileType: text("file_type"),
   fileSize: integer("file_size"),
   contentType: text("content_type"),
-  notes: text("notes"),
-  uploadedAt: timestamp("uploaded_at").defaultNow(),
-  createdAt: timestamp("created_at").defaultNow(),
-});
-
-export const reportImages = pgTable("report_images", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  reportId: uuid("report_id").notNull().references(() => caseReports.id, { onDelete: "cascade" }),
-  imageUrl: text("image_url"),
   caption: text("caption"),
   displayOrder: integer("display_order"),
   isKeyImage: boolean("is_key_image"),
-  createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+  notes: text("notes"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  uploadedAt: timestamp("uploaded_at").defaultNow(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const reportTemplates = pgTable("report_templates", {
   id: uuid("id").defaultRandom().primaryKey(),
-  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
   reportType: text("report_type"),
   templateContent: text("template_content"),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -166,11 +171,10 @@ export const reportTemplates = pgTable("report_templates", {
 
 export const referralDoctors = pgTable("referral_doctors", {
   id: uuid("id").defaultRandom().primaryKey(),
-  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
   doctorName: text("doctor_name"),
   hospitalName: text("hospital_name"),
   designation: text("designation"),
-  phone: text("phone"),
   referralPercentage: numeric("referral_percentage"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
@@ -178,8 +182,8 @@ export const referralDoctors = pgTable("referral_doctors", {
 
 export const activityLogs = pgTable("activity_logs", {
   id: uuid("id").defaultRandom().primaryKey(),
-  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
-  userId: uuid("user_id").references(() => profiles.id, { onDelete: "set null" }),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
   action: text("action"),
   entityType: text("entity_type"),
   entityId: uuid("entity_id"),
@@ -201,10 +205,41 @@ export const contactRequests = pgTable("contact_requests", {
 // Relations
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const profilesRelations = relations(profiles, ({ one }) => ({
+export const usersRelations = relations(users, ({ one, many }) => ({
   organization: one(organizations, {
-    fields: [profiles.organizationId],
+    fields: [users.organizationId],
     references: [organizations.id],
+  }),
+  refreshTokens: many(refreshTokens),
+  doctor: one(doctors),
+  casesCreated: many(cases, { relationName: "caseCreator" }),
+}));
+
+
+export const doctorsRelations = relations(doctors, ({ one }) => ({
+  user: one(users, {
+    fields: [doctors.userId],
+    references: [users.id],
+  }),
+  organization: one(organizations, {
+    fields: [doctors.organizationId],
+    references: [organizations.id],
+  }),
+}));
+
+export const staffRelations = relations(staff, ({ one, many }) => ({
+  organization: one(organizations, {
+    fields: [staff.organizationId],
+    references: [organizations.id],
+  }),
+  attendance: many(staffAttendance),
+  cases: many(cases, { relationName: "attendingStaff" }),
+}));
+
+export const staffAttendanceRelations = relations(staffAttendance, ({ one }) => ({
+  staff: one(staff, {
+    fields: [staffAttendance.staffId],
+    references: [staff.id],
   }),
 }));
 
@@ -225,17 +260,18 @@ export const casesRelations = relations(cases, ({ one, many }) => ({
     fields: [cases.patientId],
     references: [patients.id],
   }),
-  visits: many(caseVisits),
-  reports: many(caseReports),
-  payments: many(casePayments),
-  documents: many(reportDocuments),
-}));
-
-export const caseVisitsRelations = relations(caseVisits, ({ one }) => ({
-  case: one(cases, {
-    fields: [caseVisits.caseId],
-    references: [cases.id],
+  attendingStaff: one(staff, {
+    fields: [cases.attendingStaffId],
+    references: [staff.id],
+    relationName: "attendingStaff",
   }),
+  createdByUser: one(users, {
+    fields: [cases.createdByUserId],
+    references: [users.id],
+    relationName: "caseCreator",
+  }),
+  reports: many(caseReports),
+  attachments: many(reportAttachments),
 }));
 
 export const caseReportsRelations = relations(caseReports, ({ one, many }) => ({
@@ -243,27 +279,21 @@ export const caseReportsRelations = relations(caseReports, ({ one, many }) => ({
     fields: [caseReports.caseId],
     references: [cases.id],
   }),
-  images: many(reportImages),
+  attachments: many(reportAttachments),
 }));
 
-export const casePaymentsRelations = relations(casePayments, ({ one }) => ({
+export const reportAttachmentsRelations = relations(reportAttachments, ({ one }) => ({
   case: one(cases, {
-    fields: [casePayments.caseId],
+    fields: [reportAttachments.caseId],
     references: [cases.id],
   }),
-}));
-
-export const reportDocumentsRelations = relations(reportDocuments, ({ one }) => ({
-  case: one(cases, {
-    fields: [reportDocuments.caseId],
-    references: [cases.id],
-  }),
-}));
-
-export const reportImagesRelations = relations(reportImages, ({ one }) => ({
   report: one(caseReports, {
-    fields: [reportImages.reportId],
+    fields: [reportAttachments.reportId],
     references: [caseReports.id],
+  }),
+  creator: one(users, {
+    fields: [reportAttachments.createdBy],
+    references: [users.id],
   }),
 }));
 
@@ -293,9 +323,16 @@ export const activityLogsRelations = relations(activityLogs, ({ one }) => ({
     fields: [activityLogs.organizationId],
     references: [organizations.id],
   }),
-  profile: one(profiles, {
+  user: one(users, {
     fields: [activityLogs.userId],
-    references: [profiles.id],
+    references: [users.id],
+  }),
+}));
+
+export const refreshTokensRelations = relations(refreshTokens, ({ one }) => ({
+  user: one(users, {
+    fields: [refreshTokens.userId],
+    references: [users.id],
   }),
 }));
 
