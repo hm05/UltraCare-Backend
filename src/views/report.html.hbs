@@ -273,7 +273,7 @@
       {{/if}}
     </div>
     <div class="doc-meta">
-      <strong>Diagnostic Report</strong>
+      <strong>{{case.service_type}} Report</strong>
       Generated: {{generatedAt}}
       <div><span class="report-id">{{case.id}}</span></div>
     </div>
@@ -307,31 +307,6 @@
           <div class="info-value">{{patient.address}}</div>
         </div>
         {{/if}}
-      </div>
-    </div>
-
-    <!-- ─── Case Details ────────────────────────────────────────────────── -->
-    <div class="report-section" style="margin-bottom: 24px;">
-      <div class="section-title">Case Details</div>
-      <div class="case-row">
-        <div>
-          <div class="case-item-label">Service Type</div>
-          <div class="case-item-value">
-            <span class="pill pill-blue">{{case.service_type}}</span>
-          </div>
-        </div>
-        <div>
-          <div class="case-item-label">Referred By</div>
-          <div class="case-item-value">{{case.referred_by}}</div>
-        </div>
-        <div>
-          <div class="case-item-label">Amount Paid</div>
-          <div class="case-item-value">₹{{case.amount}}</div>
-        </div>
-        <div>
-          <div class="case-item-label">Date</div>
-          <div class="case-item-value">{{case.created_at}}</div>
-        </div>
       </div>
     </div>
 
@@ -372,32 +347,6 @@
       <div class="empty-state">No report content available.</div>
       {{/if}}
     </div>
-
-    <!-- ─── Additional Reports ──────────────────────────────────────────── -->
-    {{#if allReports.length}}
-    <div class="report-section" style="margin-bottom: 24px;">
-      <div class="section-title">Additional Reports &amp; Attachments</div>
-      {{#each allReports}}
-      <div class="report-block">
-        <div class="report-block-header">
-          <span class="report-block-title">{{type}}</span>
-          <span class="report-block-date">{{created_at}}</span>
-        </div>
-        <div class="report-block-body">
-          {{#if content}}
-          <div class="report-content">{{content}}</div>
-          {{/if}}
-          {{#if description}}
-          <div class="report-note">Note: {{description}}</div>
-          {{/if}}
-          {{#if image_url}}
-          <img src="{{image_url}}" alt="Attached Image" class="report-image" />
-          {{/if}}
-        </div>
-      </div>
-      {{/each}}
-    </div>
-    {{/if}}
 
     <!-- ─── Signature ───────────────────────────────────────────────────── -->
     {{#if doctor}}

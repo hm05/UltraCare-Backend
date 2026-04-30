@@ -2,20 +2,15 @@ import {
 	getCollectionInformation,
 	exportCollectionPDF,
 	exportCollectionExcel,
-	exportCollectionMarkdown,
 	exportModifiedCollection,
 } from "../../controllers/collectionController";
 import * as collectionService from "../../services/collectionService";
 
-jest.mock("../../db", () => ({
-	getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/collectionService", () => ({
 	getCollectionInformationService: jest.fn(),
 	exportCollectionPDFService: jest.fn(),
 	exportCollectionExcelService: jest.fn(),
-	exportCollectionMarkdownService: jest.fn(),
 	exportModifiedCollectionService: jest.fn(),
 }));
 
@@ -65,7 +60,7 @@ describe("collectionController endpoints", () => {
 	it("exportCollectionPDF returns file response", async () => {
 		const ctx = makeCtx() as any;
 		(collectionService.exportCollectionPDFService as jest.Mock).mockResolvedValue({
-			data: { content: "<html></html>", contentType: "text/html", filename: "a.html" },
+			data: { content: "<html></html>", contentType: "text/html", filename: "a.pdf" },
 		});
 		const res = await exportCollectionPDF(ctx);
 		expect(res.status).toBe(200);
@@ -108,27 +103,11 @@ describe("collectionController endpoints", () => {
 		expect(res.status).toBe(500);
 	});
 
-	it("exportCollectionMarkdown returns file response", async () => {
-		const ctx = makeCtx() as any;
-		(collectionService.exportCollectionMarkdownService as jest.Mock).mockResolvedValue({
-			data: { content: "# x", contentType: "text/markdown", filename: "a.md" },
-		});
-		const res = await exportCollectionMarkdown(ctx);
-		expect(res.status).toBe(200);
-	});
-
-	it("exportCollectionMarkdown falls back to 500 when service status is missing", async () => {
-		const ctx = makeCtx() as any;
-		(collectionService.exportCollectionMarkdownService as jest.Mock).mockResolvedValue({ error: "failed" });
-		const res = await exportCollectionMarkdown(ctx);
-		expect(res.status).toBe(500);
-	});
-
 	it("exportModifiedCollection returns file response", async () => {
 		const ctx = makeCtx() as any;
 		ctx.req.json.mockResolvedValue({ percentage: 10, format: "pdf" });
 		(collectionService.exportModifiedCollectionService as jest.Mock).mockResolvedValue({
-			data: { content: "x", contentType: "text/html", filename: "m.html" },
+			data: { content: "x", contentType: "text/html", filename: "m.pdf" },
 		});
 		const res = await exportModifiedCollection(ctx);
 		expect(res.status).toBe(200);
@@ -168,13 +147,6 @@ describe("collectionController endpoints", () => {
 		const ctx = makeCtx() as any;
 		jest.spyOn(collectionService, "exportCollectionExcelService").mockRejectedValueOnce(new Error("unexpected crash"));
 		const res = await exportCollectionExcel(ctx);
-		expect(res.status).toBe(500);
-	});
-
-	it("exportCollectionMarkdown returns 500 when service throws", async () => {
-		const ctx = makeCtx() as any;
-		jest.spyOn(collectionService, "exportCollectionMarkdownService").mockRejectedValueOnce(new Error("unexpected crash"));
-		const res = await exportCollectionMarkdown(ctx);
 		expect(res.status).toBe(500);
 	});
 

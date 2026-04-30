@@ -1,14 +1,14 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  uploadToOCI,
-  deleteFromOCI,
-  generatePresignedUrl,
-  listOCIObjects,
-  ociConfigFromEnv,
-} from "../utils/ociStorage";
+  uploadToB2,
+  deleteFromB2,
+  generateB2PresignedUrl,
+  listB2Objects,
+  b2ConfigFromEnv,
+} from "../utils/b2Storage";
 import { captureServiceError } from "../utils/sentry";
-import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
-import { profiles, reportDocuments, caseReports } from "../db/schema";
+import { getDrizzle } from "../db/drizzle";
+import type { Env } from "../env";
+import { users, reportAttachments, caseReports } from "../db/schema";
 import { eq } from "drizzle-orm";
 
 export interface ServiceResult<T> {
@@ -18,118 +18,19 @@ export interface ServiceResult<T> {
 }
 
 export const uploadReportFileService = async (
-  supabase: SupabaseClient,
-  env: any,
+  env: Env,
   userId: string,
   file: File,
   reportId: string | null,
 ): Promise<ServiceResult<any>> => {
   try {
-    const envObj = (supabase as any).env || env;
-    if (isDrizzleEnabled(envObj)) {
-      const db = getDrizzle(envObj);
-      const profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { role: true, organizationId: true }
-      });
+    const db = getDrizzle(env);
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { role: true, organizationId: true }
+    });
 
-      if (!profile) {
-        return { error: "User profile not found", status: 404 };
-      }
-
-      if (profile.role !== "doctor" && profile.role !== "staff") {
-        return { error: "Forbidden", status: 403 };
-      }
-
-      const allowedTypes = [
-        "image/jpeg", "image/png", "image/jpg",
-        "application/dicom", "application/octet-stream", "application/pdf",
-      ];
-
-      const isValidType =
-        allowedTypes.includes(file.type) ||
-        file.name.toLowerCase().endsWith(".dcm") ||
-        file.name.toLowerCase().endsWith(".dicom");
-
-      if (!isValidType) {
-        return { error: "Invalid file type. Allowed: JPG, PNG, PDF, DICOM (.dcm)", status: 400 };
-      }
-
-      const maxSize = 100 * 1024 * 1024;
-      if (file.size > maxSize) {
-        return {
-          error: `File too large. Max size is 100MB. Your file: ${(file.size / 1024 / 1024).toFixed(2)}MB`,
-          status: 400,
-        };
-      }
-
-      const timestamp = Date.now();
-      const sanitizedName = file.name.replace(/[^a-zA-Z0-9.-]/g, "_");
-      const objectName = `${profile.organizationId}/${timestamp}-${sanitizedName}`;
-
-      const arrayBuffer = await file.arrayBuffer();
-      const buffer = new Uint8Array(arrayBuffer);
-
-      if (process.env.NODE_ENV !== "production" && (envObj as any)?.ENVIRONMENT !== "production") {
-        const sanitizedFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, "_");
-        console.debug("[Upload]", `File ready: ${sanitizedFileName} (${(file.size / 1024 / 1024).toFixed(2)}MB)`);
-      }
-
-      const ociConfig = ociConfigFromEnv(envObj as unknown as Record<string, string>);
-      const publicUrl = await uploadToOCI(ociConfig, objectName, buffer, file.type, envObj as unknown as Record<string, string>);
-
-      let linked = false;
-
-      if (reportId) {
-        try {
-          // Fetch caseId from report first to satisfy schema constraint
-          const report = await db.query.caseReports.findFirst({
-            where: eq(caseReports.id, reportId),
-            columns: { caseId: true }
-          });
-
-          if (report?.caseId) {
-            await db.insert(reportDocuments).values({
-              caseId: report.caseId,
-              reportId: reportId,
-              fileUrl: publicUrl,
-              fileName: file.name,
-              fileSize: file.size,
-              contentType: file.type,
-            });
-            linked = true;
-          }
-          await db
-            .update(caseReports)
-            .set({ imageUrl: publicUrl })
-            .where(eq(caseReports.id, reportId));
-        } catch (docError: any) {
-          captureServiceError(docError, "uploadReportFileService", { step: "reportDocumentLink" });
-        }
-      }
-
-      return {
-        data: {
-          success: true,
-          url: publicUrl,
-          objectName,
-          size: file.size,
-          sizeFormatted: `${(file.size / 1024 / 1024).toFixed(2)}MB`,
-          linkedToReport: linked,
-          reportId: reportId ?? undefined,
-          uploadedBy: profile.role,
-          uploadedAt: new Date().toISOString(),
-        },
-      };
-    }
-
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role, organization_id")
-      .eq("id", userId)
-      .single();
-
-    if (profileError || !profile) {
+    if (!profile) {
       return { error: "User profile not found", status: 404 };
     }
 
@@ -138,12 +39,8 @@ export const uploadReportFileService = async (
     }
 
     const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/jpg",
-      "application/dicom",
-      "application/octet-stream",
-      "application/pdf",
+      "image/jpeg", "image/png", "image/jpg",
+      "application/dicom", "application/octet-stream", "application/pdf",
     ];
 
     const isValidType =
@@ -165,7 +62,7 @@ export const uploadReportFileService = async (
 
     const timestamp = Date.now();
     const sanitizedName = file.name.replace(/[^a-zA-Z0-9.-]/g, "_");
-    const objectName = `${profile.organization_id}/${timestamp}-${sanitizedName}`;
+    const objectName = `${profile.organizationId}/${timestamp}-${sanitizedName}`;
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = new Uint8Array(arrayBuffer);
@@ -175,29 +72,35 @@ export const uploadReportFileService = async (
       console.debug("[Upload]", `File ready: ${sanitizedFileName} (${(file.size / 1024 / 1024).toFixed(2)}MB)`);
     }
 
-    const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-    const publicUrl = await uploadToOCI(ociConfig, objectName, buffer, file.type, env as unknown as Record<string, string>);
+    const b2Config = b2ConfigFromEnv(env as unknown as Record<string, string>);
+    const publicUrl = await uploadToB2(b2Config, objectName, buffer, file.type, env as unknown as Record<string, string>);
 
     let linked = false;
 
     if (reportId) {
-      const { error: docError } = await supabase
-        .from("report_documents")
-        .insert({
-          report_id: reportId,
-          file_url: publicUrl,
-          file_name: file.name,
-          file_size: file.size,
-          content_type: file.type,
+      try {
+        // Fetch caseId from report first to satisfy schema constraint
+        const report = await db.query.caseReports.findFirst({
+          where: eq(caseReports.id, reportId),
+          columns: { caseId: true }
         });
 
-      if (!docError) {
-        linked = true;
-        await supabase
-          .from("case_reports")
-          .update({ image_url: publicUrl })
-          .eq("id", reportId);
-      } else {
+        if (report?.caseId) {
+          await db.insert(reportAttachments).values({
+            caseId: report.caseId,
+            reportId: reportId,
+            fileUrl: publicUrl,
+            fileName: file.name,
+            fileSize: file.size,
+            contentType: file.type,
+          });
+          linked = true;
+        }
+        await db
+          .update(caseReports)
+          .set({ imageUrl: publicUrl })
+          .where(eq(caseReports.id, reportId));
+      } catch (docError: any) {
         captureServiceError(docError, "uploadReportFileService", { step: "reportDocumentLink" });
       }
     }
@@ -222,45 +125,16 @@ export const uploadReportFileService = async (
 };
 
 export const getSignedUrlService = async (
-  supabase: SupabaseClient,
-  env: any,
+  env: Env,
   userId: string,
   objectName: string,
 ): Promise<ServiceResult<any>> => {
   try {
-    const envObj = (supabase as any).env || env;
-    if (isDrizzleEnabled(envObj)) {
-      const db = getDrizzle(envObj);
-      const profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { id: true }
-      });
-
-      if (!profile) {
-        return { error: "Unauthorized", status: 401 };
-      }
-
-      if (!objectName) {
-        return { error: "Object name is required", status: 400 };
-      }
-
-      const ociConfig = ociConfigFromEnv(envObj as unknown as Record<string, string>);
-      const url = await generatePresignedUrl(ociConfig, objectName, 3600, envObj as unknown as Record<string, string>);
-
-      return {
-        data: {
-          url,
-          expiresIn: 3600,
-          expiresAt: new Date(Date.now() + 3600000).toISOString(),
-        },
-      };
-    }
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("id", userId)
-      .single();
+    const db = getDrizzle(env);
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { id: true }
+    });
 
     if (!profile) {
       return { error: "Unauthorized", status: 401 };
@@ -270,8 +144,8 @@ export const getSignedUrlService = async (
       return { error: "Object name is required", status: 400 };
     }
 
-    const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-    const url = await generatePresignedUrl(ociConfig, objectName, 3600, env as unknown as Record<string, string>);
+    const b2Config = b2ConfigFromEnv(env as unknown as Record<string, string>);
+    const url = await generateB2PresignedUrl(b2Config, objectName, 3600, env as unknown as Record<string, string>);
 
     return {
       data: {
@@ -287,48 +161,23 @@ export const getSignedUrlService = async (
 };
 
 export const deleteReportFileService = async (
-  supabase: SupabaseClient,
-  env: any,
+  env: Env,
   userId: string,
   objectName: string,
 ): Promise<ServiceResult<any>> => {
   try {
-    const envObj = (supabase as any).env || env;
-    if (isDrizzleEnabled(envObj)) {
-      const db = getDrizzle(envObj);
-      const profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { role: true }
-      });
-
-      if (!profile || profile.role !== "doctor") {
-        return { error: "Forbidden - Doctor only", status: 403 };
-      }
-
-      const ociConfig = ociConfigFromEnv(envObj as unknown as Record<string, string>);
-      await deleteFromOCI(ociConfig, objectName, envObj as unknown as Record<string, string>);
-
-      return {
-        data: {
-          success: true,
-          message: "File deleted successfully",
-          deletedAt: new Date().toISOString(),
-        },
-      };
-    }
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", userId)
-      .single();
+    const db = getDrizzle(env);
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { role: true }
+    });
 
     if (!profile || profile.role !== "doctor") {
       return { error: "Forbidden - Doctor only", status: 403 };
     }
 
-    const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-    await deleteFromOCI(ociConfig, objectName, env as unknown as Record<string, string>);
+    const b2Config = b2ConfigFromEnv(env as unknown as Record<string, string>);
+    await deleteFromB2(b2Config, objectName, env as unknown as Record<string, string>);
 
     return {
       data: {
@@ -344,57 +193,22 @@ export const deleteReportFileService = async (
 };
 
 export const listFilesService = async (
-  supabase: SupabaseClient,
-  env: any,
+  env: Env,
   userId: string,
 ): Promise<ServiceResult<any>> => {
   try {
-    const envObj = (supabase as any).env || env;
-    if (isDrizzleEnabled(envObj)) {
-      const db = getDrizzle(envObj);
-      const profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { organizationId: true }
-      });
+    const db = getDrizzle(env);
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { organizationId: true }
+    });
 
-      if (!profile?.organizationId) {
-        return { error: "Organization not found", status: 404 };
-      }
-
-      const ociConfig = ociConfigFromEnv(envObj as unknown as Record<string, string>);
-      const objects = await listOCIObjects(ociConfig, envObj as unknown as Record<string, string>, profile.organizationId);
-
-      const totalSize = objects.reduce((sum: number, obj: any) => sum + (obj.size || 0), 0);
-
-      return {
-        data: {
-          files: objects.map((obj: any) => ({
-            name: obj.name,
-            size: obj.size || 0,
-            sizeFormatted: `${((obj.size || 0) / 1024 / 1024).toFixed(2)}MB`,
-            createdAt: obj.timeCreated,
-            updatedAt: obj.timeModified,
-          })),
-          totalFiles: objects.length,
-          totalSize,
-          totalSizeFormatted: `${(totalSize / 1024 / 1024).toFixed(2)}MB`,
-          organizationId: profile.organizationId,
-        },
-      };
-    }
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("organization_id")
-      .eq("id", userId)
-      .single();
-
-    if (!profile?.organization_id) {
+    if (!profile?.organizationId) {
       return { error: "Organization not found", status: 404 };
     }
 
-    const ociConfig = ociConfigFromEnv(env as unknown as Record<string, string>);
-    const objects = await listOCIObjects(ociConfig, env as unknown as Record<string, string>, profile.organization_id);
+    const b2Config = b2ConfigFromEnv(env as unknown as Record<string, string>);
+    const objects = await listB2Objects(b2Config, env as unknown as Record<string, string>, profile.organizationId);
 
     const totalSize = objects.reduce((sum: number, obj: any) => sum + (obj.size || 0), 0);
 
@@ -410,7 +224,7 @@ export const listFilesService = async (
         totalFiles: objects.length,
         totalSize,
         totalSizeFormatted: `${(totalSize / 1024 / 1024).toFixed(2)}MB`,
-        organizationId: profile.organization_id,
+        organizationId: profile.organizationId,
       },
     };
   } catch (err) {
@@ -428,37 +242,27 @@ export const getSignedUrlHandlerService = async (
       return { error: "fileUrl is required to generate a signed URL", status: 400 };
     }
 
-    // OCI Object Storage URLs look like: .../n/{namespace}/b/{bucket}/o/{object-path}
-    const urlParts = fileUrl.split("/o/");
-    if (urlParts.length < 2 || !urlParts[1]) {
-      console.error("[uploadService] Could not extract object name from URL:", fileUrl);
-      return { error: "Invalid file URL format — expected '.../o/{objectName}' path structure", status: 400 };
-    }
-
-    const objectName = decodeURIComponent(urlParts[1]).trim();
-    if (!objectName) {
-      console.error("[uploadService] Object name is empty after extraction from URL:", fileUrl);
-      return { error: "Could not extract object name from URL — ensure the URL includes the full object path after /o/", status: 400 };
-    }
-
-    let bucketName: string;
-    if (fileUrl.includes("/b/UltraCare-assets/")) {
-      bucketName = "UltraCare-assets";
-    } else if (fileUrl.includes("/b/UltraCare/")) {
-      bucketName = "UltraCare";
+    const config = b2ConfigFromEnv(env as any);
+    
+    let objectName: string;
+    if (fileUrl.includes("backblazeb2.com") || fileUrl.includes("s3.")) {
+      // B2 URL: extract objectName from after the bucket name
+      const parts = fileUrl.split(`/${config.bucketName}/`);
+      objectName = parts[1] ? decodeURIComponent(parts[1]) : "";
     } else {
-      console.error("[uploadService] Unknown bucket in URL:", fileUrl);
-      return { error: "Unknown bucket in URL", status: 400 };
+      // Legacy OCI URL: keep existing /o/ parsing
+      const urlParts = fileUrl.split("/o/");
+      objectName = urlParts[1] ? decodeURIComponent(urlParts[1]) : "";
     }
 
-    const config = ociConfigFromEnv(env as any);
-    config.bucketName = bucketName;
+    if (!objectName) {
+      return { error: "Could not extract object name from URL", status: 400 };
+    }
 
-    const signedUrl = await generatePresignedUrl(config, objectName, 3600, env as unknown as Record<string, string>);
+    const signedUrl = await generateB2PresignedUrl(config, objectName, 3600, env as unknown as Record<string, string>);
 
     return { data: { signedUrl } };
   } catch (err) {
-    console.error('[uploadService] getSignedUrlHandlerService error:', err);
     captureServiceError(err, "getSignedUrlHandlerService");
     return { error: "An unexpected error occurred while generating signed URL", status: 500 };
   }

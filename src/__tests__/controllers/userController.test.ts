@@ -1,10 +1,6 @@
 import { getProfile, createProfile, profilePicture } from "../../controllers/userController";
 import * as userService from "../../services/userService";
 
-jest.mock("../../db", () => ({
-  getSupabase: jest.fn(() => ({})),
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/userService", () => ({
   getProfileService: jest.fn(),

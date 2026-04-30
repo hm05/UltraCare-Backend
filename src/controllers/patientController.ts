@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import { patientSearchQuerySchema } from "../schemas/case";
@@ -16,16 +15,11 @@ export const patientSearch = async (c: AppContext) => {
       phone: raw.phone || undefined,
       caseNumber: raw.caseNumber || undefined,
     });
-
-    if (!parsed.success) {
-      return validationError(c, parsed.error);
-    }
+    if (!parsed.success) return validationError(c, parsed.error);
 
     const user = c.get("user");
-
-    const result = await patientSearchService(getSupabaseAdmin(c.env), user.id, parsed.data);
+    const result = await patientSearchService(c.env, user.id, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
-
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
     captureServiceError(err, "patientSearch");
@@ -39,10 +33,8 @@ export const patientChronology = async (c: AppContext) => {
     if (!patientId) return errorResponse(c, "patientId is required", "patientId is required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
-
-    const result = await patientChronologyService(getSupabaseAdmin(c.env), user.id, patientId);
+    const result = await patientChronologyService(c.env, user.id, patientId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
-
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
     captureServiceError(err, "patientChronology");

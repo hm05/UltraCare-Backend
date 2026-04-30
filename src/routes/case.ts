@@ -8,7 +8,7 @@ import {
   deleteCase,
   logVisit,
   createReport,
-  doctorDailyCases,
+  getDailyCases,
   listAllCases,
   getCaseDetail,
   deleteReport,
@@ -16,8 +16,7 @@ import {
   deleteDocument,
 } from "../controllers/caseController";
 import {
-  exportReportHtml,
-  exportReportMarkdown,
+  exportReportPdf,
   printPatientReport,
   updateReportImage,
   updateReportDescription,
@@ -53,7 +52,7 @@ caseRoutes.post(
 // Doctor daily cases
 caseRoutes.get(
   "/today",
-  doctorDailyCases
+  getDailyCases
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -101,13 +100,8 @@ caseRoutes.get(
 
 // Report exports
 caseRoutes.get(
-  "/:caseId/reports/:reportId/export/html",
-  exportReportHtml,
-);
-
-caseRoutes.get(
-  "/:caseId/reports/:reportId/export/md",
-  exportReportMarkdown,
+  "/:caseId/reports/:reportId/export/pdf",
+  exportReportPdf,
 );
 
 // Used to generate Form F for patient

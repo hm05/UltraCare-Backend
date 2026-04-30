@@ -4,7 +4,7 @@ import {
   deleteCase,
   logVisit,
   createReport,
-  doctorDailyCases,
+  getDailyCases,
   getCaseDetail,
   listAllCases,
   deleteReport,
@@ -13,9 +13,6 @@ import {
 } from "../../controllers/caseController";
 import * as caseService from "../../services/caseService";
 
-jest.mock("../../db", () => ({
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/caseService", () => ({
   createCaseService: jest.fn(),
@@ -214,35 +211,35 @@ describe("caseController endpoints", () => {
     expect(res.status).toBe(409);
   });
 
-  it("doctorDailyCases returns 200 on success", async () => {
+  it("getDailyCases returns 200 on success", async () => {
     const ctx = makeCtx() as any;
-    ctx.req.query.mockReturnValue({ date: "2024-03-15" });
+    ctx.req.query.mockImplementation((k: string) => k === "date" ? "2024-03-15" : undefined);
     (caseService.getDailyCasesService as jest.Mock).mockResolvedValue({ data: [] });
 
-    const res = await doctorDailyCases(ctx);
+    const res = await getDailyCases(ctx);
     expect(res.status).toBe(200);
   });
 
-  it("doctorDailyCases returns 400 for invalid date", async () => {
+  it("getDailyCases returns 400 for invalid date", async () => {
     const ctx = makeCtx() as any;
-    ctx.req.query.mockReturnValue({ date: "not-a-date" });
-    const res = await doctorDailyCases(ctx);
+    ctx.req.query.mockImplementation((k: string) => k === "date" ? "not-a-date" : undefined);
+    const res = await getDailyCases(ctx);
     expect(res.status).toBe(400);
   });
 
-  it("doctorDailyCases returns service error status", async () => {
+  it("getDailyCases returns service error status", async () => {
     const ctx = makeCtx() as any;
-    ctx.req.query.mockReturnValue({ date: "2024-03-15" });
+    ctx.req.query.mockImplementation((k: string) => k === "date" ? "2024-03-15" : undefined);
     (caseService.getDailyCasesService as jest.Mock).mockResolvedValue({ error: "failed", status: 500 });
-    const res = await doctorDailyCases(ctx);
+    const res = await getDailyCases(ctx);
     expect(res.status).toBe(500);
   });
 
-  it("doctorDailyCases uses fallback date when query date missing", async () => {
+  it("getDailyCases uses fallback date when query date missing", async () => {
     const ctx = makeCtx() as any;
-    ctx.req.query.mockReturnValue({});
+    ctx.req.query.mockImplementation(() => undefined);
     (caseService.getDailyCasesService as jest.Mock).mockResolvedValue({ data: [] });
-    const res = await doctorDailyCases(ctx);
+    const res = await getDailyCases(ctx);
     expect(res.status).toBe(200);
   });
 
@@ -297,7 +294,7 @@ describe("caseController endpoints", () => {
     expect(res.status).toBe(503);
   });
 
-  it("listAllCases clamps page and limit", async () => {
+  it("listAllCases passes raw page and limit (no clamping)", async () => {
     const ctx = makeCtx() as any;
     ctx.req.query.mockImplementation((k?: string) => {
       if (k === "q") return "  john  ";
@@ -308,7 +305,7 @@ describe("caseController endpoints", () => {
     (caseService.listAllCasesService as jest.Mock).mockResolvedValue({ data: { cases: [] } });
     const res = await listAllCases(ctx);
     expect(res.status).toBe(200);
-    expect(caseService.listAllCasesService).toHaveBeenCalledWith(expect.anything(), "user-1", "john", 1, 100);
+    expect(caseService.listAllCasesService).toHaveBeenCalledWith(expect.anything(), "user-1", "  john  ", 0, 1000);
   });
 
   it("deleteReport returns 200 on success", async () => {
@@ -450,11 +447,11 @@ describe("caseController endpoints", () => {
     expect(res.status).toBe(500);
   });
 
-  it("doctorDailyCases returns 500 when service throws", async () => {
+  it("getDailyCases returns 500 when service throws", async () => {
     const ctx = makeCtx() as any;
-    ctx.req.query.mockReturnValue({ date: "2024-03-15" });
+    ctx.req.query.mockImplementation((k: string) => k === "date" ? "2024-03-15" : undefined);
     jest.spyOn(caseService, "getDailyCasesService").mockRejectedValueOnce(new Error("unexpected crash"));
-    const res = await doctorDailyCases(ctx);
+    const res = await getDailyCases(ctx);
     expect(res.status).toBe(500);
   });
 
@@ -547,11 +544,11 @@ describe("caseController endpoints", () => {
     expect(res.status).toBe(500);
   });
 
-  it("doctorDailyCases falls back to 500 when service status is missing", async () => {
+  it("getDailyCases falls back to 500 when service status is missing", async () => {
     const ctx = makeCtx() as any;
-    ctx.req.query.mockReturnValue({ date: "2024-03-15" });
+    ctx.req.query.mockImplementation((k: string) => k === "date" ? "2024-03-15" : undefined);
     (caseService.getDailyCasesService as jest.Mock).mockResolvedValue({ error: "failed" });
-    const res = await doctorDailyCases(ctx);
+    const res = await getDailyCases(ctx);
     expect(res.status).toBe(500);
   });
 

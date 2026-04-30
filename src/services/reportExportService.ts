@@ -1,15 +1,15 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendMail } from "../utils/mailer";
 import { captureServiceError } from "../utils/sentry";
 import { generateHtml } from "../utils/pdfExport";
 import { generateFormFFromCase } from "../utils/formFGenerator";
-import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { getDrizzle } from "../db/drizzle";
+import type { Env } from "../env";
 import { 
-  profiles, 
+  users, 
   caseReports, 
   cases as casesSchema, 
   patients, 
-  reportDocuments, 
+  reportAttachments,
   organizations 
 } from "../db/schema";
 import { eq, and, sql } from "drizzle-orm";
@@ -137,53 +137,6 @@ function generateHtmlTemplate(context: any): string {
 </html>`;
 }
 
-function generateMarkdownTemplate(context: any): string {
-  const escapeMd = (text: string | null | undefined): string => {
-    if (text == null) return '';
-    return text.replace(/[\\`*_{}[\]()#+\-.!|]/g, '\\$&');
-  };
-  
-  return `# Diagnostic Report - ${escapeMd(context.patient.name)}
-Generated: ${escapeMd(context.generatedAt)}
-
-## Patient Information
-- **Name**: ${escapeMd(context.patient.name)}
-- **Age**: ${escapeMd(context.patient.age)}
-- **Address**: ${escapeMd(context.patient.address)}
-- **Guardian**: ${escapeMd(context.patient.guardian_name)}
-- **Phone**: ${escapeMd(context.patient.phone)}
-
-## Case Details
-- **Case Number**: ${escapeMd(context.case.id)}
-- **Service Type**: ${escapeMd(context.case.service_type)}
-- **Referred By**: ${escapeMd(context.case.referred_by)}
-- **Case Date**: ${escapeMd(context.case.created_at)}
-
-## Primary Report: ${escapeMd(context.report.type)}
-${escapeMd(context.report.content)}
-*Logged: ${escapeMd(context.report.created_at)}*
-
-${context.allReports.length > 0 ? `
-## Additional Reports
-${context.allReports.map((report: any) => `
-### ${escapeMd(report.type)}
-${escapeMd(report.content)}
-*Logged: ${escapeMd(report.created_at)}*
-`).join('')}
-` : ''}
-
-${context.documents.length > 0 ? `
-## Documents
-${context.documents.map((doc: any) => `- **${escapeMd(doc.file_name)}**: ${escapeMd(doc.notes)} (*${escapeMd(doc.created_at)}*)`).join('\n')}
-` : ''}
-
-${context.doctor ? `
----
-**Doctor Setup**
-${escapeMd(context.doctor.name)} (${escapeMd(context.doctor.email)})
-` : ''}
-`;
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Private helpers
@@ -204,222 +157,100 @@ function formatDateTime(dateStr: string | Date | null | undefined): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const loadReportContextService = async (
-  supabase: SupabaseClient,
+  env: Env,
   userId: string,
   userEmail: string,
   caseId: string,
   reportId: string,
 ): Promise<ServiceResult<any>> => {
   try {
-    const env = (supabase as any).env;
-    if (isDrizzleEnabled(env)) {
-      const db = getDrizzle(env);
-      const profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { organizationId: true }
-      });
+    const db = getDrizzle(env);
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { organizationId: true }
+    });
 
-      if (!profile?.organizationId) {
-        return { error: "Organization not found", status: 403 };
-      }
-
-      const reportData = await db.query.caseReports.findFirst({
-        where: and(
-          eq(caseReports.id, reportId),
-          eq(caseReports.caseId, caseId)
-        ),
-        with: {
-          case: {
-            with: {
-              patient: true
-            }
-          }
-        }
-      });
-
-      if (!reportData || reportData.case?.organizationId !== profile.organizationId) {
-        return { error: "Report not found", status: 404 };
-      }
-
-      const caseData = reportData.case;
-      const patientData: any = caseData?.patient;
-
-      if (!patientData) {
-        return { error: "Patient not found", status: 404 };
-      }
-
-      const mappedPatient = {
-        ...patientData,
-        age: patientData.age || `${patientData.ageYears ?? ""}y ${patientData.ageMonths ?? ""}m`.trim(),
-        address: patientData.address || [patientData.addressLine1, patientData.city, patientData.pincode].filter(Boolean).join(", "),
-        guardian_name: patientData.guardianName
-      };
-
-      const doctorProfile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { firstName: true, lastName: true }
-      });
-
-      const doctorName = doctorProfile
-        ? `${doctorProfile.firstName || ""} ${doctorProfile.lastName || ""}`.trim() || "Doctor"
-        : "Doctor";
-
-      const allReportsData = await db.query.caseReports.findMany({
-        where: eq(caseReports.caseId, caseId),
-        orderBy: [sql`${caseReports.createdAt} DESC`]
-      });
-
-      const documentsData = await db.query.reportDocuments.findMany({
-        where: eq(reportDocuments.caseId, caseId),
-        orderBy: [sql`${reportDocuments.createdAt} DESC`]
-      });
-
-      const context = {
-        generatedAt: formatDateTime(new Date()),
-        report: {
-          id:         reportData.id,
-          type:       reportData.type,
-          content:    reportData.content,
-          created_at: formatDateTime(reportData.createdAt ?? null),
-        },
-        allReports: allReportsData.map((r: any) => ({
-          ...r,
-          created_at: formatDateTime(r.createdAt ?? null),
-          image_url: r.imageUrl
-        })),
-        documents:  documentsData.map((d: any) => ({
-          ...d,
-          created_at: formatDateTime(d.createdAt ?? null),
-          file_name: d.fileName,
-          file_url: d.fileUrl
-        })),
-        case: {
-          id:           caseData.caseNumber,
-          service_type: caseData.serviceType,
-          referred_by:  caseData.referredBy,
-          created_at:   formatDateTime(caseData.createdAt ?? null),
-        },
-        patient: mappedPatient,
-        doctor: {
-          name:  doctorName,
-          email: userEmail,
-        },
-      };
-
-      return { data: context };
-    }
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("organization_id")
-      .eq("id", userId)
-      .single();
-
-    if (!profile?.organization_id) {
+    if (!profile?.organizationId) {
       return { error: "Organization not found", status: 403 };
     }
 
-    const { data, error } = await supabase
-      .from("case_reports")
-      .select(`
-        id,
-        type,
-        content,
-        created_at,
-        case:cases!inner(
-          id,
-          case_number,
-          organization_id,
-          service_type,
-          referred_by,
-          amount,
-          payment_mode,
-          created_at,
-          patient:patients (
-            id,
-            name,
-            age_years,
-            age_months,
-            address_line_1,
-            city,
-            pincode,
-            guardian_name,
-            phone
-          )
-        )
-      `)
-      .eq("id", reportId)
-      .eq("case_id", caseId)
-      .single();
+    const reportData = await db.query.caseReports.findFirst({
+      where: and(
+        eq(caseReports.id, reportId),
+        eq(caseReports.caseId, caseId)
+      ),
+      with: {
+        case: {
+          with: {
+            patient: true
+          }
+        }
+      }
+    });
 
-    const rawCase: any = data?.case;
-    if (rawCase && !Array.isArray(rawCase) && rawCase.organization_id !== profile.organization_id) {
+    if (!reportData || reportData.case?.organizationId !== profile.organizationId) {
       return { error: "Report not found", status: 404 };
     }
 
-    if (error || !data || !data.case) {
-      if (process.env.NODE_ENV !== "production") {
-        console.debug("loadReportContext error:", {
-          error: error?.message,
-          errorDetails: error,
-          dataExists: !!data,
-          caseExists: !!data?.case
-        });
-      }
-      return { error: error?.message ?? "Report not found", status: 404 };
-    }
-
-    const caseData: any = Array.isArray(data.case) ? data.case[0] : data.case;
-    const patientData: any = caseData?.patient
-      ? (Array.isArray(caseData.patient) ? caseData.patient[0] : caseData.patient)
-      : null;
+    const caseData = reportData.case;
+    const patientData: any = caseData?.patient;
 
     if (!patientData) {
       return { error: "Patient not found", status: 404 };
     }
 
-    patientData.age     = patientData.age     || `${patientData.age_years ?? ""}y ${patientData.age_months ?? ""}m`.trim();
-    patientData.address = patientData.address || [patientData.address_line_1, patientData.city, patientData.pincode].filter(Boolean).join(", ");
+    const mappedPatient = {
+      ...patientData,
+      age: patientData.age || `${patientData.ageYears ?? ""}y ${patientData.ageMonths ?? ""}m`.trim(),
+      address: patientData.address || [patientData.addressLine1, patientData.city, patientData.pincode].filter(Boolean).join(", "),
+      guardian_name: patientData.guardianName
+    };
 
-    const { data: doctorProfile } = await supabase
-      .from("profiles")
-      .select("first_name, last_name")
-      .eq("id", userId)
-      .maybeSingle();
+    const doctorProfile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { username: true }
+    });
 
     const doctorName = doctorProfile
-      ? `${doctorProfile.first_name || ""} ${doctorProfile.last_name || ""}`.trim() || "Doctor"
+      ? `${doctorProfile.username || ""} ${""}`.trim() || "Doctor"
       : "Doctor";
 
-    const { data: allReports } = await supabase
-      .from("case_reports")
-      .select("id, type, content, description, image_url, created_at")
-      .eq("case_id", caseId)
-      .order("created_at", { ascending: false });
+    const allReportsData = await db.query.caseReports.findMany({
+      where: eq(caseReports.caseId, caseId),
+      orderBy: [sql`${caseReports.createdAt} DESC`]
+    });
 
-    const { data: documents } = await supabase
-      .from("report_documents")
-      .select("id, file_url, file_name, file_type, notes, created_at")
-      .eq("case_id", caseId)
-      .order("created_at", { ascending: false });
+    const documentsData = await db.query.reportAttachments.findMany({
+      where: eq(reportAttachments.caseId, caseId),
+      orderBy: [sql`${reportAttachments.createdAt} DESC`]
+    });
 
     const context = {
       generatedAt: formatDateTime(new Date()),
       report: {
-        id:         data.id,
-        type:       data.type,
-        content:    data.content,
-        created_at: formatDateTime(data.created_at),
+        id:         reportData.id,
+        type:       reportData.type,
+        content:    reportData.content,
+        created_at: formatDateTime(reportData.createdAt ?? null),
       },
-      allReports: (allReports || []).map(r => ({ ...r, created_at: formatDateTime(r.created_at) })),
-      documents:  (documents  || []).map(d => ({ ...d, created_at: formatDateTime(d.created_at) })),
+      allReports: allReportsData.map((r: any) => ({
+        ...r,
+        created_at: formatDateTime(r.createdAt ?? null),
+        image_url: r.imageUrl
+      })),
+      documents:  documentsData.map((d: any) => ({
+        ...d,
+        created_at: formatDateTime(d.createdAt ?? null),
+        file_name: d.fileName,
+        file_url: d.fileUrl
+      })),
       case: {
-        id:           caseData.case_number,
-        service_type: caseData.service_type,
-        referred_by:  caseData.referred_by,
-        created_at:   formatDateTime(caseData.created_at),
+        id:           caseData.caseNumber,
+        service_type: caseData.serviceType,
+        referred_by:  caseData.referredBy,
+        created_at:   formatDateTime(caseData.createdAt ?? null),
       },
-      patient: patientData,
+      patient: mappedPatient,
       doctor: {
         name:  doctorName,
         email: userEmail,
@@ -433,24 +264,24 @@ export const loadReportContextService = async (
   }
 };
 
-export const exportReportHtmlService = async (
-  supabase: SupabaseClient,
+export const exportReportPdfService = async (
+  env: Env,
   userId: string,
   userEmail: string,
   caseId: string,
   reportId: string,
 ): Promise<ServiceResult<{ html: string; filename: string }>> => {
-  const result = await loadReportContextService(supabase, userId, userEmail, caseId, reportId);
+  const result = await loadReportContextService(env, userId, userEmail, caseId, reportId);
   if (result.error) return { error: result.error, status: result.status };
 
   const context = result.data;
   
   try {
     const html = generateHtmlTemplate(context);
-    const filename = `report-${context.patient.name}-${context.report.id}.html`;
+    const filename = `report-${context.patient.name}-${context.report.id}.pdf`;
     return { data: { html, filename } };
   } catch (templateError: any) {
-    captureServiceError(templateError, "exportReportHtmlService", {
+    captureServiceError(templateError, "exportReportPdfService", {
       error: templateError.message,
       stack: templateError.stack,
       caseId,
@@ -461,33 +292,15 @@ export const exportReportHtmlService = async (
   }
 };
 
-export const exportReportMarkdownService = async (
-  supabase: SupabaseClient,
-  userId: string,
-  userEmail: string,
-  caseId: string,
-  reportId: string,
-): Promise<ServiceResult<{ md: string; filename: string }>> => {
-  const result = await loadReportContextService(supabase, userId, userEmail, caseId, reportId);
-  if (result.error) return { error: result.error, status: result.status };
-
-  const context  = result.data;
-  const md       = generateMarkdownTemplate(context);
-  const filename = `report-${context.patient.name}-${context.report.id}.md`;
-
-  return { data: { md, filename } };
-};
-
 export const emailReportService = async (
-  supabase: SupabaseClient,
-  env: any,
+  env: Env,
   userId: string,
   userEmail: string,
   caseId: string,
   reportId: string,
   toEmail: string,
 ): Promise<ServiceResult<{ message: string }>> => {
-  const result = await loadReportContextService(supabase, userId, userEmail, caseId, reportId);
+  const result = await loadReportContextService(env, userId, userEmail, caseId, reportId);
   if (result.error) return { error: result.error, status: result.status };
 
   const context = result.data;
@@ -508,228 +321,99 @@ export const emailReportService = async (
     });
   }
 
-  await sendMail(env, toEmail, subject, html, attachments, {
-    region:    env.OCI_REGION,
-    namespace: env.OCI_NAMESPACE,
-  });
+  await sendMail(env, toEmail, subject, html, attachments);
 
   return { data: { message: "Email sent successfully with attachments" } };
 };
 
 export const printPatientReportService = async (
-  supabase: SupabaseClient,
+  env: Env,
   userId: string,
   userEmail: string,
   caseId: string,
   reportId: string,
 ): Promise<ServiceResult<{ html: string }>> => {
   try {
-    const env = (supabase as any).env;
-    if (isDrizzleEnabled(env)) {
-      const db = getDrizzle(env);
-      const profileData = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { organizationId: true, firstName: true, lastName: true }
-      });
+    const db = getDrizzle(env);
+    const profileData = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { organizationId: true, username: true }
+    });
 
-      if (!profileData?.organizationId) {
-        return { error: "Organization not found", status: 430 };
-      }
+    if (!profileData?.organizationId) {
+      return { error: "Organization not found", status: 430 };
+    }
 
-      const reportData = await db.query.caseReports.findFirst({
-        where: and(
-          eq(caseReports.id, reportId),
-          eq(caseReports.caseId, caseId)
-        ),
-        with: {
-          case: {
-            with: {
-              patient: true
-            }
+    const reportData = await db.query.caseReports.findFirst({
+      where: and(
+        eq(caseReports.id, reportId),
+        eq(caseReports.caseId, caseId)
+      ),
+      with: {
+        case: {
+          with: {
+            patient: true
           }
         }
-      });
-
-      if (!reportData || reportData.case?.organizationId !== profileData.organizationId) {
-        return { error: "Report not found", status: 404 };
       }
+    });
 
-      const caseData = reportData.case;
-      const patientData: any = caseData?.patient;
-
-      if (!patientData) {
-        return { error: "Patient not found", status: 404 };
-      }
-
-      const mappedPatient = {
-        ...patientData,
-        age: patientData.age || `${patientData.ageYears ?? ""}y ${patientData.ageMonths ?? ""}m`.trim(),
-        address: patientData.address || [patientData.addressLine1, patientData.city, patientData.pincode].filter(Boolean).join(", "),
-        guardian_name: patientData.guardianName
-      };
-
-      const doctorName = `${profileData.firstName || ""} ${profileData.lastName || ""}`.trim() || "Doctor";
-
-      const allReportsData = await db.query.caseReports.findMany({
-        where: eq(caseReports.caseId, caseId),
-        orderBy: [sql`${caseReports.createdAt} DESC`]
-      });
-
-      const documentsData = await db.query.reportDocuments.findMany({
-        where: eq(reportDocuments.caseId, caseId),
-        orderBy: [sql`${reportDocuments.createdAt} DESC`]
-      });
-
-      const org = await db.query.organizations.findFirst({
-        where: eq(organizations.id, profileData.organizationId),
-        columns: { name: true }
-      });
-
-      const html = generateHtml("patient-report-print.hbs", {
-        generatedAt:      formatDateTime(new Date()),
-        organizationName: org?.name || undefined,
-        patient:          mappedPatient,
-        documents:        documentsData.map((d: any) => ({ ...d, created_at: formatDateTime(d.createdAt ?? null), file_name: d.fileName })),
-        allReports:       allReportsData.map((r: any) => ({ ...r, created_at: formatDateTime(r.createdAt ?? null), image_url: r.imageUrl })),
-        case: {
-          id:           caseData.caseNumber,
-          service_type: caseData.serviceType,
-          referred_by:  caseData.referredBy,
-          created_at:   formatDateTime(caseData.createdAt ?? null),
-        },
-        report: {
-          id:          reportData.id,
-          type:        reportData.type,
-          content:     reportData.content,
-          description: reportData.description,
-          image_url:   reportData.imageUrl,
-          created_at:  formatDateTime(reportData.createdAt ?? null),
-        },
-        doctor: { name: doctorName, email: userEmail },
-      });
-
-      return { data: { html } };
-    }
-
-    const { data: orgProfile } = await supabase
-      .from("profiles")
-      .select("organization_id")
-      .eq("id", userId)
-      .single();
-
-    if (!orgProfile?.organization_id) {
-      return { error: "Organization not found", status: 403 };
-    }
-
-    const { data, error } = await supabase
-      .from("case_reports")
-      .select(`
-        id,
-        type,
-        content,
-        description,
-        image_url,
-        created_at,
-        case:cases!inner(
-          id,
-          case_number,
-          organization_id,
-          service_type,
-          referred_by,
-          amount,
-          payment_mode,
-          created_at,
-          patient:patients (
-            id,
-            name,
-            age_years,
-            age_months,
-            address_line_1,
-            city,
-            pincode,
-            guardian_name,
-            phone
-          )
-        )
-      `)
-      .eq("id", reportId)
-      .eq("case_id", caseId)
-      .single();
-
-    const rawCase: any = data?.case;
-    if (rawCase && !Array.isArray(rawCase) && rawCase.organization_id !== orgProfile.organization_id) {
+    if (!reportData || reportData.case?.organizationId !== profileData.organizationId) {
       return { error: "Report not found", status: 404 };
     }
 
-    if (error || !data || !data.case) {
-      return { error: error?.message ?? "Report not found", status: 404 };
-    }
-
-    const caseData: any = Array.isArray(data.case) ? data.case[0] : data.case;
-    const patientData: any = caseData?.patient
-      ? (Array.isArray(caseData.patient) ? caseData.patient[0] : caseData.patient)
-      : null;
+    const caseData = reportData.case;
+    const patientData: any = caseData?.patient;
 
     if (!patientData) {
       return { error: "Patient not found", status: 404 };
     }
 
-    patientData.age     = patientData.age     || `${patientData.age_years ?? ""}y ${patientData.age_months ?? ""}m`.trim();
-    patientData.address = patientData.address || [patientData.address_line_1, patientData.city, patientData.pincode].filter(Boolean).join(", ");
+    const mappedPatient = {
+      ...patientData,
+      age: patientData.age || `${patientData.ageYears ?? ""}y ${patientData.ageMonths ?? ""}m`.trim(),
+      address: patientData.address || [patientData.addressLine1, patientData.city, patientData.pincode].filter(Boolean).join(", "),
+      guardian_name: patientData.guardianName
+    };
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("first_name, last_name, organization_id")
-      .eq("id", userId)
-      .maybeSingle();
+    const doctorName = `${profileData.username || ""} ${""}`.trim() || "Doctor";
 
-    const doctorName = profile
-      ? `${profile.first_name || ""} ${profile.last_name || ""}`.trim() || "Doctor"
-      : "Doctor";
+    const allReportsData = await db.query.caseReports.findMany({
+      where: eq(caseReports.caseId, caseId),
+      orderBy: [sql`${caseReports.createdAt} DESC`]
+    });
 
-    const { data: allReports } = await supabase
-      .from("case_reports")
-      .select("id, type, content, description, image_url, created_at")
-      .eq("case_id", caseId)
-      .order("created_at", { ascending: false });
+    const documentsData = await db.query.reportAttachments.findMany({
+      where: eq(reportAttachments.caseId, caseId),
+      orderBy: [sql`${reportAttachments.createdAt} DESC`]
+    });
 
-    const { data: documents } = await supabase
-      .from("report_documents")
-      .select("id, file_url, file_name, file_type, notes, created_at")
-      .eq("case_id", caseId)
-      .order("created_at", { ascending: false });
-
-    const { data: org } = profile?.organization_id
-      ? await supabase
-          .from("organizations")
-          .select("name")
-          .eq("id", profile.organization_id)
-          .maybeSingle()
-      : { data: null };
+    const org = await db.query.organizations.findFirst({
+      where: eq(organizations.id, profileData.organizationId),
+      columns: { name: true }
+    });
 
     const html = generateHtml("patient-report-print.hbs", {
       generatedAt:      formatDateTime(new Date()),
       organizationName: org?.name || undefined,
-      patient:          patientData,
-      documents:        (documents  || []).map(d => ({ ...d, created_at: formatDateTime(d.created_at) })),
-      allReports:       (allReports || []).map(r => ({ ...r, created_at: formatDateTime(r.created_at) })),
+      patient:          mappedPatient,
+      documents:        documentsData.map((d: any) => ({ ...d, created_at: formatDateTime(d.createdAt ?? null), file_name: d.fileName })),
+      allReports:       allReportsData.map((r: any) => ({ ...r, created_at: formatDateTime(r.createdAt ?? null), image_url: r.imageUrl })),
       case: {
-        id:           caseData.case_number,
-        service_type: caseData.service_type,
-        referred_by:  caseData.referred_by,
-        created_at:   formatDateTime(caseData.created_at),
+        id:           caseData.caseNumber,
+        service_type: caseData.serviceType,
+        referred_by:  caseData.referredBy,
+        created_at:   formatDateTime(caseData.createdAt ?? null),
       },
       report: {
-        id:          data.id,
-        type:        data.type,
-        content:     data.content,
-        description: data.description,
-        image_url:   data.image_url,
-        created_at:  formatDateTime(data.created_at),
+        id:          reportData.id,
+        type:        reportData.type,
+        content:     reportData.content,
+        description: reportData.description,
+        image_url:   reportData.imageUrl,
+        created_at:  formatDateTime(reportData.createdAt ?? null),
       },
-      doctor: profile
-        ? { name: doctorName, email: userEmail }
-        : undefined,
+      doctor: { name: doctorName, email: userEmail },
     });
 
     return { data: { html } };
@@ -739,92 +423,55 @@ export const printPatientReportService = async (
   }
 };
 
+
 export const updateReportImageService = async (
-  supabase: SupabaseClient,
+  env: Env,
   userId: string,
   caseId: string,
   reportId: string,
   imageUrl: string,
 ): Promise<ServiceResult<any>> => {
   try {
-    const env = (supabase as any).env;
-    if (isDrizzleEnabled(env)) {
-      const db = getDrizzle(env);
-      const profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { organizationId: true }
-      });
+    const db = getDrizzle(env);
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { organizationId: true }
+    });
 
-      if (!profile?.organizationId) {
-        return { error: "Organization not found", status: 403 };
-      }
-
-      const existingCase = await db.query.cases.findFirst({
-        where: and(
-          eq(casesSchema.id, caseId),
-          eq(casesSchema.organizationId, profile.organizationId)
-        ),
-        columns: { id: true }
-      });
-
-      if (!existingCase) {
-        return { error: "Report not found", status: 404 };
-      }
-
-      const [updated] = await db
-        .update(caseReports)
-        .set({ imageUrl, updatedAt: new Date() })
-        .where(and(
-          eq(caseReports.id, reportId),
-          eq(caseReports.caseId, caseId)
-        ))
-        .returning();
-
-      const mapped = {
-        ...updated,
-        case_id: updated.caseId,
-        image_url: updated.imageUrl,
-        created_at: updated.createdAt,
-        updated_at: updated.updatedAt
-      };
-
-      return { data: { message: "Report image updated successfully", report: mapped } };
-    }
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("organization_id")
-      .eq("id", userId)
-      .single();
-
-    if (!profile?.organization_id) {
+    if (!profile?.organizationId) {
       return { error: "Organization not found", status: 403 };
     }
 
-    const { data: existingCase } = await supabase
-      .from("cases")
-      .select("id")
-      .eq("id", caseId)
-      .eq("organization_id", profile.organization_id)
-      .single();
+    const existingCase = await db.query.cases.findFirst({
+      where: and(
+        eq(casesSchema.id, caseId),
+        eq(casesSchema.organizationId, profile.organizationId)
+      ),
+      columns: { id: true }
+    });
 
     if (!existingCase) {
       return { error: "Report not found", status: 404 };
     }
 
-    const { data, error } = await supabase
-      .from("case_reports")
-      .update({ image_url: imageUrl, updated_at: new Date().toISOString() })
-      .eq("id", reportId)
-      .eq("case_id", caseId)
-      .select()
-      .single();
+    const [updated] = await db
+      .update(caseReports)
+      .set({ imageUrl, updatedAt: new Date() })
+      .where(and(
+        eq(caseReports.id, reportId),
+        eq(caseReports.caseId, caseId)
+      ))
+      .returning();
 
-    if (error) {
-      return { error: error.message ?? "Unable to update report image", status: 500 };
-    }
+    const mapped = {
+      ...updated,
+      case_id: updated.caseId,
+      image_url: updated.imageUrl,
+      created_at: updated.createdAt,
+      updated_at: updated.updatedAt
+    };
 
-    return { data: { message: "Report image updated successfully", report: data } };
+    return { data: { message: "Report image updated successfully", report: mapped } };
   } catch (err) {
     captureServiceError(err, "updateReportImageService");
     return { error: "An unexpected error occurred while updating report image", status: 500 };
@@ -832,90 +479,52 @@ export const updateReportImageService = async (
 };
 
 export const updateReportDescriptionService = async (
-  supabase: SupabaseClient,
+  env: Env,
   userId: string,
   caseId: string,
   reportId: string,
   description: string,
 ): Promise<ServiceResult<any>> => {
   try {
-    const env = (supabase as any).env;
-    if (isDrizzleEnabled(env)) {
-      const db = getDrizzle(env);
-      const profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { organizationId: true }
-      });
+    const db = getDrizzle(env);
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { organizationId: true }
+    });
 
-      if (!profile?.organizationId) {
-        return { error: "Organization not found", status: 403 };
-      }
-
-      const existingCase = await db.query.cases.findFirst({
-        where: and(
-          eq(casesSchema.id, caseId),
-          eq(casesSchema.organizationId, profile.organizationId)
-        ),
-        columns: { id: true }
-      });
-
-      if (!existingCase) {
-        return { error: "Report not found", status: 404 };
-      }
-
-      const [updated] = await db
-        .update(caseReports)
-        .set({ description, updatedAt: new Date() })
-        .where(and(
-          eq(caseReports.id, reportId),
-          eq(caseReports.caseId, caseId)
-        ))
-        .returning();
-
-      const mapped = {
-        ...updated,
-        case_id: updated.caseId,
-        created_at: updated.createdAt,
-        updated_at: updated.updatedAt
-      };
-
-      return { data: { message: "Report description updated successfully", report: mapped } };
-    }
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("organization_id")
-      .eq("id", userId)
-      .single();
-
-    if (!profile?.organization_id) {
+    if (!profile?.organizationId) {
       return { error: "Organization not found", status: 403 };
     }
 
-    const { data: existingCase } = await supabase
-      .from("cases")
-      .select("id")
-      .eq("id", caseId)
-      .eq("organization_id", profile.organization_id)
-      .single();
+    const existingCase = await db.query.cases.findFirst({
+      where: and(
+        eq(casesSchema.id, caseId),
+        eq(casesSchema.organizationId, profile.organizationId)
+      ),
+      columns: { id: true }
+    });
 
     if (!existingCase) {
       return { error: "Report not found", status: 404 };
     }
 
-    const { data, error } = await supabase
-      .from("case_reports")
-      .update({ description, updated_at: new Date().toISOString() })
-      .eq("id", reportId)
-      .eq("case_id", caseId)
-      .select()
-      .single();
+    const [updated] = await db
+      .update(caseReports)
+      .set({ description, updatedAt: new Date() })
+      .where(and(
+        eq(caseReports.id, reportId),
+        eq(caseReports.caseId, caseId)
+      ))
+      .returning();
 
-    if (error) {
-      return { error: error.message ?? "Unable to update report description", status: 500 };
-    }
+    const mapped = {
+      ...updated,
+      case_id: updated.caseId,
+      created_at: updated.createdAt,
+      updated_at: updated.updatedAt
+    };
 
-    return { data: { message: "Report description updated successfully", report: data } };
+    return { data: { message: "Report description updated successfully", report: mapped } };
   } catch (err) {
     captureServiceError(err, "updateReportDescriptionService");
     return { error: "An unexpected error occurred while updating report description", status: 500 };
@@ -923,18 +532,15 @@ export const updateReportDescriptionService = async (
 };
 
 export const exportFormFService = async (
-  supabase: SupabaseClient,
+  env: Env,
   userId: string,
   caseId: string,
 ): Promise<ServiceResult<{ html: string }>> => {
   try {
-    const env = (supabase as any).env;
-    if (isDrizzleEnabled(env)) {
-      if (process.env.NODE_ENV !== "production") console.debug("[Form F]", "Drizzle path: Handler called");
-      const db = getDrizzle(env);
-      const profileData = await db.query.profiles.findFirst({
-        where: eq(profiles.id, userId),
-        columns: { organizationId: true, firstName: true, lastName: true }
+    const db = getDrizzle(env);
+      const profileData = await db.query.users.findFirst({
+        where: eq(users.id, userId),
+        columns: { organizationId: true, username: true }
       });
 
       if (!profileData?.organizationId) {
@@ -972,10 +578,10 @@ export const exportFormFService = async (
       let doctorProfile: any = profileData;
 
       if (defaultDoctorId && defaultDoctorId !== userId) {
-        const docProfile = await db.query.profiles.findFirst({
+        const docProfile = await db.query.users.findFirst({
           where: and(
-            eq(profiles.id, defaultDoctorId),
-            eq(profiles.organizationId, profileData.organizationId)
+            eq(users.id, defaultDoctorId),
+            eq(users.organizationId, profileData.organizationId)
           )
         });
         if (docProfile) doctorProfile = docProfile;
@@ -999,10 +605,10 @@ export const exportFormFService = async (
         age_months: patientData.ageMonths,
         address_line_1: patientData.addressLine1,
         guardian_name: patientData.guardianName,
-        pregnancy_weeks: patientData.pregnancyWeeks,
-        pregnancy_days: patientData.pregnancyDays,
-        number_of_boys: patientData.numberOfBoys,
-        number_of_girls: patientData.numberOfGirls
+        pregnancy_weeks: (patientData.medicalHistory as any)?.pregnancyWeeks,
+        pregnancy_days: (patientData.medicalHistory as any)?.pregnancyDays,
+        number_of_boys: (patientData.medicalHistory as any)?.numberOfBoys,
+        number_of_girls: (patientData.medicalHistory as any)?.numberOfGirls
       };
 
       const mappedOrg = orgData ? {
@@ -1034,148 +640,6 @@ export const exportFormFService = async (
           formFGeneratedBy: userId
         })
         .where(eq(casesSchema.id, caseId));
-
-      return { data: { html } };
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-      console.debug("[Form F]", "Handler called");
-    }
-
-    const { data: orgProfile } = await supabase
-      .from("profiles")
-      .select("organization_id")
-      .eq("id", userId)
-      .single();
-
-    if (!orgProfile?.organization_id) {
-      if (process.env.NODE_ENV !== "production") {
-        console.debug("[Form F]", "Organization not found");
-      }
-      return { error: "Organization not found", status: 403 };
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-      console.debug("[Form F]", "Organization found, fetching case");
-    }
-
-    const { data: caseData, error: caseError } = await supabase
-      .from("cases")
-      .select(`
-        id,
-        case_number,
-        organization_id,
-        service_type,
-        referred_by,
-        created_at,
-        patient_id
-      `)
-      .eq("id", caseId)
-      .eq("organization_id", orgProfile.organization_id)
-      .single();
-
-    if (caseError || !caseData) {
-      if (process.env.NODE_ENV !== "production") {
-        console.debug("[Form F]", "Case not found");
-      }
-      return { error: "Case not found", status: 404 };
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-      console.debug("[Form F]", "Case found, fetching patient");
-    }
-
-    const { data: patientData, error: patientError } = await supabase
-      .from("patients")
-      .select(`
-        id,
-        name,
-        age_years,
-        age_months,
-        address_line_1,
-        area,
-        city,
-        pincode,
-        guardian_name,
-        phone,
-        lmp,
-        pregnancy_weeks,
-        pregnancy_days,
-        number_of_boys,
-        number_of_girls
-      `)
-      .eq("id", caseData.patient_id)
-      .single();
-
-    if (patientError || !patientData) {
-      if (process.env.NODE_ENV !== "production") {
-        console.debug("[Form F]", "Patient not found");
-      }
-      return { error: "Patient not found", status: 404 };
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-      console.debug("[Form F]", "Patient found, fetching organization");
-    }
-
-    const { data: org } = await supabase
-      .from("organizations")
-      .select("name, registration_number, address, city, phone, form_f_image_url, form_f_config")
-      .eq("id", orgProfile.organization_id)
-      .single();
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("first_name, last_name")
-      .eq("id", userId)
-      .single();
-
-    if (process.env.NODE_ENV !== "production") {
-      console.debug("[Form F]", "Generating HTML");
-    }
-
-    const defaultFormImageUrl = "https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bmuzdalqtcix/b/UltraCare-assets/o/formg2020.jpg";
-    const formImageUrl = (org as any)?.form_f_image_url || defaultFormImageUrl;
-    const formFConfig  = (org as any)?.form_f_config ?? {};
-
-    let doctorProfile = profile;
-    const defaultDoctorId = formFConfig?.default_doctor_id;
-    if (defaultDoctorId && defaultDoctorId !== userId) {
-      const { data: docProfile } = await supabase
-        .from("profiles")
-        .select("first_name, last_name")
-        .eq("id", defaultDoctorId)
-        .eq("organization_id", orgProfile.organization_id)
-        .maybeSingle();
-      if (docProfile) doctorProfile = docProfile;
-    }
-
-    const html = await generateFormFFromCase(
-      caseData,
-      patientData,
-      org || {},
-      doctorProfile || {},
-      formImageUrl,
-      formFConfig,
-    );
-
-    if (process.env.NODE_ENV !== "production") {
-      console.debug("[Form F]", "HTML generated, length:", html.length);
-    }
-
-    // Mark Form F as generated
-    await supabase
-      .from("cases")
-      .update({
-        form_f_generated:    true,
-        form_f_generated_at: new Date().toISOString(),
-        form_f_generated_by: userId,
-      })
-      .eq("id", caseId);
-
-    if (process.env.NODE_ENV !== "production") {
-      console.debug("[Form F]", "Success, returning HTML");
-    }
 
     return { data: { html } };
   } catch (err) {

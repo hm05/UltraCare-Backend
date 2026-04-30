@@ -11,9 +11,6 @@ import {
 } from "../../controllers/reportController";
 import * as reportService from "../../services/reportService";
 
-jest.mock("../../db", () => ({
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/reportService", () => ({
   listReportsService: jest.fn(),

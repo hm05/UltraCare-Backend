@@ -54,7 +54,7 @@ export const modifiedCollectionExportSchema = z.object({
     .number()
     .min(0, "Percentage cannot be negative")
     .max(100, "Percentage cannot exceed 100"),
-  format: z.enum(["pdf", "xlsx", "md"]),
+  format: z.enum(["pdf", "xlsx"]),
   startDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)

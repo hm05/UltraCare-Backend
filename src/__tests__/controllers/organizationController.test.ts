@@ -7,15 +7,12 @@ import {
   getOrganizationDashboard,
   getReportTemplates,
   upsertReportTemplate,
-  listStaff,
-  createStaff,
-  deleteStaff,
+  listUsers,
+  createUser,
+  deleteUser,
 } from "../../controllers/organizationController";
 import * as organizationService from "../../services/organizationService";
 
-jest.mock("../../db", () => ({
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/organizationService", () => ({
   organizationSetupService: jest.fn(),
@@ -26,9 +23,9 @@ jest.mock("../../services/organizationService", () => ({
   getOrganizationDashboardService: jest.fn(),
   getReportTemplatesService: jest.fn(),
   upsertReportTemplateService: jest.fn(),
-  listStaffService: jest.fn(),
-  createStaffService: jest.fn(),
-  deleteStaffService: jest.fn(),
+  listUserService: jest.fn(),
+  createUserService: jest.fn(),
+  deleteUserService: jest.fn(),
 }));
 
 const makeCtx = () => ({
@@ -317,108 +314,102 @@ describe("organizationController", () => {
     expect(res.status).toBe(400);
   });
 
-  it("listStaff returns 200", async () => {
+  it("listUsers returns 200", async () => {
     const ctx = makeCtx() as any;
-    (organizationService.listStaffService as jest.Mock).mockResolvedValue({ data: {} });
-    const res = await listStaff(ctx);
+    (organizationService.listUserService as jest.Mock).mockResolvedValue({ data: {} });
+    const res = await listUsers(ctx);
     expect(res.status).toBe(200);
   });
 
-  it("listStaff returns service error status", async () => {
+  it("listUsers returns service error status", async () => {
     const ctx = makeCtx() as any;
-    (organizationService.listStaffService as jest.Mock).mockResolvedValue({ error: "failed", status: 401 });
-    const res = await listStaff(ctx);
+    (organizationService.listUserService as jest.Mock).mockResolvedValue({ error: "failed", status: 401 });
+    const res = await listUsers(ctx);
     expect(res.status).toBe(401);
   });
 
-  it("listStaff returns 500 when service throws", async () => {
+  it("listUsers returns 500 when service throws", async () => {
     const ctx = makeCtx() as any;
-    (organizationService.listStaffService as jest.Mock).mockRejectedValue(new Error("boom"));
-    const res = await listStaff(ctx);
+    (organizationService.listUserService as jest.Mock).mockRejectedValue(new Error("boom"));
+    const res = await listUsers(ctx);
     expect(res.status).toBe(500);
   });
 
-  it("createStaff returns 201", async () => {
+  it("createUser returns 201", async () => {
     const ctx = makeCtx() as any;
     ctx.req.json.mockResolvedValue({
       username: "staff_1",
       password: "password123",
-      firstName: "A",
-      lastName: "B",
     });
-    (organizationService.createStaffService as jest.Mock).mockResolvedValue({ data: {} });
-    const res = await createStaff(ctx);
+    (organizationService.createUserService as jest.Mock).mockResolvedValue({ data: {} });
+    const res = await createUser(ctx);
     expect(res.status).toBe(201);
   });
 
-  it("createStaff returns 400 for invalid payload", async () => {
+  it("createUser returns 400 for invalid payload", async () => {
     const ctx = makeCtx() as any;
     ctx.req.json.mockResolvedValue({ username: "", password: "123" });
-    const res = await createStaff(ctx);
+    const res = await createUser(ctx);
     expect(res.status).toBe(400);
   });
 
-  it("createStaff returns 400 when json parsing fails", async () => {
+  it("createUser returns 400 when json parsing fails", async () => {
     const ctx = makeCtx() as any;
     ctx.req.json.mockRejectedValue(new Error("bad json"));
-    const res = await createStaff(ctx);
+    const res = await createUser(ctx);
     expect(res.status).toBe(400);
   });
 
-  it("createStaff returns service error status", async () => {
+  it("createUser returns service error status", async () => {
     const ctx = makeCtx() as any;
     ctx.req.json.mockResolvedValue({
       username: "staff_1",
       password: "password123",
-      firstName: "A",
-      lastName: "B",
     });
-    (organizationService.createStaffService as jest.Mock).mockResolvedValue({ error: "failed", status: 409 });
-    const res = await createStaff(ctx);
+    (organizationService.createUserService as jest.Mock).mockResolvedValue({ error: "failed", status: 409 });
+    const res = await createUser(ctx);
     expect(res.status).toBe(409);
   });
 
-  it("createStaff returns 500 when service throws", async () => {
+  it("createUser returns 500 when service throws", async () => {
     const ctx = makeCtx() as any;
     ctx.req.json.mockResolvedValue({
       username: "staff_1",
       password: "password123",
-      firstName: "A",
-      lastName: "B",
     });
-    (organizationService.createStaffService as jest.Mock).mockRejectedValue(new Error("boom"));
-    const res = await createStaff(ctx);
+    (organizationService.createUserService as jest.Mock).mockRejectedValue(new Error("boom"));
+    const res = await createUser(ctx);
     expect(res.status).toBe(500);
   });
 
-  it("deleteStaff returns 200", async () => {
+  it("deleteUser returns 200", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("staff-1");
-    (organizationService.deleteStaffService as jest.Mock).mockResolvedValue({ data: {} });
-    const res = await deleteStaff(ctx);
+    (organizationService.deleteUserService as jest.Mock).mockResolvedValue({ data: {} });
+    const res = await deleteUser(ctx);
     expect(res.status).toBe(200);
   });
 
-  it("deleteStaff returns service error status", async () => {
+  it("deleteUser returns service error status", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("staff-1");
-    (organizationService.deleteStaffService as jest.Mock).mockResolvedValue({ error: "failed", status: 409 });
-    const res = await deleteStaff(ctx);
+    (organizationService.deleteUserService as jest.Mock).mockResolvedValue({ error: "failed", status: 409 });
+    const res = await deleteUser(ctx);
     expect(res.status).toBe(409);
   });
 
-  it("deleteStaff returns 400 when staffId is missing", async () => {
+  it("deleteUser returns 400 when userId is missing", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("");
-    const res = await deleteStaff(ctx);
+    const res = await deleteUser(ctx);
     expect(res.status).toBe(400);
   });
 
-  it("deleteStaff returns 500 when service throws", async () => {
+  it("deleteUser returns 500 when service throws", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("staff-1");
-    (organizationService.deleteStaffService as jest.Mock).mockRejectedValue(new Error("boom"));
-    const res = await deleteStaff(ctx);
+    (organizationService.deleteUserService as jest.Mock).mockRejectedValue(new Error("boom"));
+    const res = await deleteUser(ctx);
     expect(res.status).toBe(500);
   });
 
@@ -489,31 +480,29 @@ describe("organizationController", () => {
     expect(res.status).toBe(500);
   });
 
-  it("listStaff falls back to 500 when service status is missing", async () => {
+  it("listUsers falls back to 500 when service status is missing", async () => {
     const ctx = makeCtx() as any;
-    (organizationService.listStaffService as jest.Mock).mockResolvedValue({ error: "failed" });
-    const res = await listStaff(ctx);
+    (organizationService.listUserService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await listUsers(ctx);
     expect(res.status).toBe(500);
   });
 
-  it("createStaff falls back to 500 when service status is missing", async () => {
+  it("createUser falls back to 500 when service status is missing", async () => {
     const ctx = makeCtx() as any;
     ctx.req.json.mockResolvedValue({
       username: "staff_1",
       password: "password123",
-      firstName: "A",
-      lastName: "B",
     });
-    (organizationService.createStaffService as jest.Mock).mockResolvedValue({ error: "failed" });
-    const res = await createStaff(ctx);
+    (organizationService.createUserService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await createUser(ctx);
     expect(res.status).toBe(500);
   });
 
-  it("deleteStaff falls back to 500 when service status is missing", async () => {
+  it("deleteUser falls back to 500 when service status is missing", async () => {
     const ctx = makeCtx() as any;
     ctx.req.param.mockReturnValue("staff-1");
-    (organizationService.deleteStaffService as jest.Mock).mockResolvedValue({ error: "failed" });
-    const res = await deleteStaff(ctx);
+    (organizationService.deleteUserService as jest.Mock).mockResolvedValue({ error: "failed" });
+    const res = await deleteUser(ctx);
     expect(res.status).toBe(500);
   });
 });

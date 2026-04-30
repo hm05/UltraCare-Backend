@@ -10,6 +10,7 @@ import {
   adminResetPassword,
   staffLogin,
   logout,
+  refreshToken,
 } from "../controllers/authController";
 
 const 
@@ -42,6 +43,10 @@ authRoutes.post(
   "/staff-forgot-password",
   rateLimitLogin,
   staffForgotPassword
+);
+authRoutes.post(
+  "/refresh",
+  refreshToken
 );
 
 // Protected routes

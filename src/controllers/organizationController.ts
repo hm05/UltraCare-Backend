@@ -1,9 +1,8 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabaseAdmin } from "../db";
 import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
-import { organizationPricingSchema, createStaffSchema, organizationSetupSchema } from "../schemas/organization";
+import { organizationPricingSchema, createUserSchema, organizationSetupSchema } from "../schemas/organization";
 import {
   organizationSetupService,
   getOrganizationInfoService,
@@ -13,9 +12,9 @@ import {
   getOrganizationDashboardService,
   getReportTemplatesService,
   upsertReportTemplateService,
-  listStaffService,
-  createStaffService,
-  deleteStaffService,
+  listUserService,
+  createUserService,
+  deleteUserService,
 } from "../services/organizationService";
 
 type AppContext = Context<AppBindings>;
@@ -28,7 +27,7 @@ export const organizationSetup = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await organizationSetupService(getSupabaseAdmin(c.env), user.id, parsed.data);
+    const result = await organizationSetupService(c.env, user.id, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Organization setup complete", STATUS_CODES.CREATED);
@@ -42,7 +41,7 @@ export const getOrganizationInfo = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await getOrganizationInfoService(getSupabaseAdmin(c.env), user.id);
+    const result = await getOrganizationInfoService(c.env, user.id);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -57,7 +56,7 @@ export const updateOrganizationInfo = async (c: AppContext) => {
     const json = await c.req.json().catch(() => ({}));
     const user = c.get("user");
 
-    const result = await updateOrganizationInfoService(getSupabaseAdmin(c.env), user.id, json);
+    const result = await updateOrganizationInfoService(c.env, user.id, json);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -71,7 +70,7 @@ export const getPricing = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await getPricingService(getSupabaseAdmin(c.env), user.id);
+    const result = await getPricingService(c.env, user.id);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -89,7 +88,7 @@ export const updatePricing = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await updatePricingService(getSupabaseAdmin(c.env), user.id, parsed.data);
+    const result = await updatePricingService(c.env, user.id, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -106,7 +105,7 @@ export const getOrganizationDashboard = async (c: AppContext) => {
     const dateStr = query.date ?? new Date().toLocaleDateString("en-CA");
     const user = c.get("user");
 
-    const result = await getOrganizationDashboardService(getSupabaseAdmin(c.env), user.id, period, dateStr);
+    const result = await getOrganizationDashboardService(c.env, user.id, period, dateStr);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -120,7 +119,7 @@ export const getReportTemplates = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await getReportTemplatesService(getSupabaseAdmin(c.env), user.id);
+    const result = await getReportTemplatesService(c.env, user.id);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -140,7 +139,7 @@ export const upsertReportTemplate = async (c: AppContext) => {
 
     const user = c.get("user");
 
-    const result = await upsertReportTemplateService(getSupabaseAdmin(c.env), user.id, reportType, json.templateContent);
+    const result = await upsertReportTemplateService(c.env, user.id, reportType, json.templateContent);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -150,51 +149,51 @@ export const upsertReportTemplate = async (c: AppContext) => {
   }
 };
 
-export const listStaff = async (c: AppContext) => {
+export const listUsers = async (c: AppContext) => {
   try {
     const user = c.get("user");
 
-    const result = await listStaffService(getSupabaseAdmin(c.env), user.id);
+    const result = await listUserService(c.env, user.id);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    captureServiceError(err, "listStaff");
+    captureServiceError(err, "listUsers");
     return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
-export const createStaff = async (c: AppContext) => {
+export const createUser = async (c: AppContext) => {
   try {
     const json = await c.req.json().catch(() => ({}));
-    const parsed = createStaffSchema.safeParse(json);
+    const parsed = createUserSchema.safeParse(json);
     if (!parsed.success) return validationError(c, parsed.error);
 
     const user = c.get("user");
 
-    const result = await createStaffService(getSupabaseAdmin(c.env), user.id, parsed.data);
+    const result = await createUserService(c.env, user.id, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Resource created successfully", STATUS_CODES.CREATED);
   } catch (err) {
-    captureServiceError(err, "createStaff");
+    captureServiceError(err, "createUser");
     return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
-export const deleteStaff = async (c: AppContext) => {
+export const deleteUser = async (c: AppContext) => {
   try {
-    const staffId = c.req.param("staffId");
-    if (!staffId) return errorResponse(c, "staffId is required", "staffId is required", STATUS_CODES.BAD_REQUEST);
+    const userId = c.req.param("userId");
+    if (!userId) return errorResponse(c, "userId is required", "userId is required", STATUS_CODES.BAD_REQUEST);
 
     const user = c.get("user");
 
-    const result = await deleteStaffService(getSupabaseAdmin(c.env), user.id, staffId);
+    const result = await deleteUserService(c.env, user.id, userId);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
-    captureServiceError(err, "deleteStaff");
+    captureServiceError(err, "deleteUser");
     return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };

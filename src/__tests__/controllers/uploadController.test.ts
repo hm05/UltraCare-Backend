@@ -7,10 +7,6 @@ import {
 } from "../../controllers/uploadController";
 import * as uploadService from "../../services/uploadService";
 
-jest.mock("../../db", () => ({
-  getSupabase: jest.fn(() => ({})),
-  getSupabaseAdmin: jest.fn(() => ({})),
-}));
 
 jest.mock("../../services/uploadService", () => ({
   uploadReportFileService: jest.fn(),

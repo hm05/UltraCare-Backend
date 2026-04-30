@@ -7,8 +7,10 @@ import {
     listReferralDoctors,
     getReferralReport,
     exportReferralDoctorPDF,
+    exportReferralDoctorExcel,
     exportReferralDashboard,
     deleteReferralDoctor,
+    updateReferralDoctor,
 } from "../controllers/referralController";
 
 const referralRoutes = new Hono<AppBindings>();
@@ -37,6 +39,12 @@ referralRoutes.delete(
     deleteReferralDoctor,
 );
 
+referralRoutes.put(
+    "/doctors/:doctorId",
+    doctorOnly,
+    updateReferralDoctor,
+);
+
 referralRoutes.get(
     "/doctors/:doctorId/report",
     doctorOnly,
@@ -47,6 +55,12 @@ referralRoutes.get(
     "/doctors/:doctorId/export/pdf",
     doctorOnly,
     exportReferralDoctorPDF,
+);
+
+referralRoutes.get(
+    "/doctors/:doctorId/export/excel",
+    doctorOnly,
+    exportReferralDoctorExcel,
 );
 
 referralRoutes.get(

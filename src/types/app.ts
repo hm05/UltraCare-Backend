@@ -5,8 +5,9 @@ export type AppBindings = {
   Variables: {
     user: {
       id: string;
+      role: string;
+      organizationId: string | null;
       email?: string;
     };
   };
 };
-

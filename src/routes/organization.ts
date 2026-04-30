@@ -3,6 +3,14 @@ import type { AppBindings } from "../types/app";
 import { authMiddleware } from "../middleware/auth";
 import { doctorOnly } from "../middleware/role";
 import {
+  getStaffList,
+  getStaffDetail,
+  createStaff as createHRStaff,
+  updateStaff as updateHRStaff,
+  deleteStaff as deleteHRStaff,
+  markStaffAbsent
+} from "../controllers/staffController";
+import {
   getOrganizationInfo,
   updateOrganizationInfo,
   getPricing,
@@ -10,9 +18,9 @@ import {
   getOrganizationDashboard,
   getReportTemplates,
   upsertReportTemplate,
-  listStaff,
-  createStaff,
-  deleteStaff,
+  listUsers,
+  createUser,
+  deleteUser,
   organizationSetup,
 } from "../controllers/organizationController";
 
@@ -77,21 +85,57 @@ organizationRoutes.put(
 
 // Staff management
 organizationRoutes.get(
-  "/staff",
+  "/users",
   doctorOnly,
-  listStaff,
+  listUsers,
+);
+
+organizationRoutes.post(
+  "/users",
+  doctorOnly,
+  createUser
+)
+
+organizationRoutes.delete(
+  "/users/:userId",
+  doctorOnly,
+  deleteUser,
+);
+
+
+// HR Staff management
+organizationRoutes.get(
+  "/staff",
+  getStaffList,
 );
 
 organizationRoutes.post(
   "/staff",
   doctorOnly,
-  createStaff
-)
+  createHRStaff
+);
+
+organizationRoutes.get(
+  "/staff/:id",
+  getStaffDetail
+);
+
+organizationRoutes.put(
+  "/staff/:id",
+  doctorOnly,
+  updateHRStaff
+);
 
 organizationRoutes.delete(
-  "/staff/:staffId",
+  "/staff/:id",
   doctorOnly,
-  deleteStaff,
+  deleteHRStaff
+);
+
+organizationRoutes.post(
+  "/staff/:id/absent",
+  doctorOnly,
+  markStaffAbsent
 );
 
 export default organizationRoutes;

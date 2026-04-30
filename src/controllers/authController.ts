@@ -1,6 +1,8 @@
 import type { Context } from "hono";
 import type { AppBindings } from "../types/app";
-import { getSupabase, getSupabaseAdmin } from "../db";
+import { getDrizzle } from "../db/drizzle";
+import { users } from "../db/schema";
+import { eq } from "drizzle-orm";
 import { successResponse, errorResponse, STATUS_CODES, validationError } from "../utils/response";
 import { captureServiceError } from "../utils/sentry";
 import {
@@ -17,6 +19,7 @@ import {
   forgotPasswordService,
   adminResetPasswordService,
   logoutService,
+  refreshTokenService,
 } from "../services/authService";
 
 type AppContext = Context<AppBindings>;
@@ -28,7 +31,7 @@ export const login = async (c: AppContext) => {
     if (!parsed.success) return validationError(c, parsed.error);
 
     const { email, password } = parsed.data;
-    const result = await loginDoctorService(getSupabase(c.env), email, password);
+    const result = await loginDoctorService(c.env, email, password);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -44,7 +47,7 @@ export const register = async (c: AppContext) => {
     const parsed = registerSchema.safeParse(json);
     if (!parsed.success) return validationError(c, parsed.error);
 
-    const result = await registerDoctorService(getSupabase(c.env), getSupabaseAdmin(c.env), parsed.data);
+    const result = await registerDoctorService(c.env, parsed.data);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Resource created successfully", STATUS_CODES.CREATED);
@@ -61,7 +64,7 @@ export const staffLogin = async (c: AppContext) => {
     if (!parsed.success) return validationError(c, parsed.error);
 
     const { username, password } = parsed.data;
-    const result = await loginStaffService(getSupabase(c.env), getSupabaseAdmin(c.env), username, password);
+    const result = await loginStaffService(c.env, username, password);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -77,7 +80,7 @@ export const staffForgotPassword = async (c: AppContext) => {
     const parsed = forgotPasswordSchema.safeParse(json);
     if (!parsed.success) return validationError(c, parsed.error);
 
-    const result = await forgotPasswordService(getSupabase(c.env), parsed.data.email);
+    const result = await forgotPasswordService(c.env, parsed.data.email);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -95,13 +98,7 @@ export const adminResetPassword = async (c: AppContext) => {
 
     const { userId, newPassword } = parsed.data;
     const callerUserId = c.get("user").id;
-    const result = await adminResetPasswordService(
-      getSupabaseAdmin(c.env),
-      getSupabase(c.env),
-      callerUserId,
-      userId,
-      newPassword,
-    );
+    const result = await adminResetPasswordService(c.env, callerUserId, userId, newPassword);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
@@ -114,23 +111,35 @@ export const adminResetPassword = async (c: AppContext) => {
 export const logout = async (c: AppContext) => {
   try {
     const user = c.get("user");
-    const { data: profile } = await getSupabase(c.env)
-      .from("profiles")
-      .select("organization_id")
-      .eq("id", user.id)
-      .single();
+    const db = getDrizzle(c.env);
+    
+    const profile = await db.query.users.findFirst({
+      where: eq(users.id, user.id),
+      columns: { organizationId: true },
+    });
 
-    const result = await logoutService(
-      getSupabaseAdmin(c.env),
-      getSupabase(c.env),
-      user.id,
-      profile?.organization_id ?? null,
-    );
+    const result = await logoutService(c.env, user.id, profile?.organizationId ?? null);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);
   } catch (err) {
     captureServiceError(err, "logout");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
+  }
+};
+
+export const refreshToken = async (c: AppContext) => {
+  try {
+    const json = await c.req.json().catch(() => ({}));
+    const token = json.refreshToken;
+    if (!token) return errorResponse(c, "Refresh token required", "Refresh token required", STATUS_CODES.BAD_REQUEST);
+
+    const result = await refreshTokenService(c.env, token);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.UNAUTHORIZED);
+
+    return successResponse(c, result.data, "Token refreshed", STATUS_CODES.OK);
+  } catch (err) {
+    captureServiceError(err, "refreshToken");
     return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };

@@ -1,6 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { captureServiceError } from "../utils/sentry";
-import { getDrizzle, isDrizzleEnabled } from "../db/drizzle";
+import { getDrizzle } from "../db/drizzle";
+import type { Env } from "../env";
 import { contactRequests } from "../db/schema";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -103,77 +103,28 @@ async function sendEmail(
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const submitContactService = async (
-  adminSupabase: SupabaseClient,
-  env: any,
+  env: Env,
   input: { name: string; email: string; subject?: string | null; message: string },
 ): Promise<ServiceResult<{ id: string; name: string; email: string; subject: string | null; created_at: string }>> => {
   try {
     const { name, email, subject, message } = input;
-    const envObj = (adminSupabase as any).env || env;
 
-    if (isDrizzleEnabled(envObj)) {
-      const db = getDrizzle(envObj);
-      const [inserted] = await db.insert(contactRequests).values({
-        name,
-        email,
-        subject: subject ?? null,
-        message,
-      }).returning();
+    const db = getDrizzle(env);
+    const [inserted] = await db.insert(contactRequests).values({
+      name,
+      email,
+      subject: subject ?? null,
+      message,
+    }).returning();
 
-      const mapped: any = {
-        ...inserted,
-        name: inserted.name ?? "",
-        email: inserted.email ?? "",
-        created_at: inserted.createdAt ? new Date(inserted.createdAt).toISOString() : ""
-      };
+    const mapped: any = {
+      ...inserted,
+      name: inserted.name ?? "",
+      email: inserted.email ?? "",
+      created_at: inserted.createdAt ? new Date(inserted.createdAt).toISOString() : ""
+    };
 
-      // ── 2. Send emails via Resend REST API ───────────────────────────────────
-      const resendApiUrl = envObj.RESEND_API_URL;
-      const teamInbox = envObj.TEAM_INBOX;
-      const resendApiKey = envObj.RESEND_API_KEY;
-      const emailFrom = envObj.EMAIL_FROM;
-
-      const [notificationResult, thankYouResult] = await Promise.allSettled([
-        sendEmail(resendApiUrl, resendApiKey, emailFrom, {
-          to:      teamInbox,
-          subject: `New Contact Request: ${subject ?? "No subject"} (from ${name})`,
-          html:    buildTeamNotificationEmail(name, email, subject, message),
-        }),
-        sendEmail(resendApiUrl, resendApiKey, emailFrom, {
-          to:      email,
-          subject: "We've received your message — UltraCare",
-          html:    buildThankYouEmail(name),
-        }),
-      ]);
-
-      if (notificationResult.status === "rejected") {
-        captureServiceError(notificationResult.reason, "submitContactService", { step: "teamNotificationEmail" });
-      }
-      if (thankYouResult.status === "rejected") {
-        captureServiceError(thankYouResult.reason, "submitContactService", { step: "thankYouEmail" });
-      }
-
-      return { data: mapped };
-    }
-
-    // ── 1. Persist the request ───────────────────────────────────────────────
-    const { data, error } = await adminSupabase
-      .from("contact_requests")
-      .insert({
-        name,
-        email,
-        subject: subject ?? null,
-        message,
-      })
-      .select("id, name, email, subject, created_at")
-      .single();
-
-    if (error || !data) {
-      captureServiceError(error ?? new Error("No data returned"), "submitContactService", { step: "dbInsert" });
-      return { error: error?.message ?? "Unable to submit contact request", status: 500 };
-    }
-
-    // ── 2. Send emails via Resend REST API ───────────────────────────────────
+    // ── Send emails via Resend REST API ─────────────────────────────────────
     const resendApiUrl = env.RESEND_API_URL;
     const teamInbox = env.TEAM_INBOX;
     const resendApiKey = env.RESEND_API_KEY;
@@ -199,10 +150,7 @@ export const submitContactService = async (
       captureServiceError(thankYouResult.reason, "submitContactService", { step: "thankYouEmail" });
     }
 
-    return { data : {
-      ...data,
-      created_at: data.created_at
-    }};
+    return { data: mapped };
   } catch (err) {
     captureServiceError(err, "submitContactService");
     return { error: "An unexpected error occurred while submitting contact request", status: 500 };

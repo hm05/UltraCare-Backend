@@ -6,7 +6,6 @@ import {
     getCollectionInformation,
     exportCollectionPDF,
     exportCollectionExcel,
-    exportCollectionMarkdown,
     exportModifiedCollection,
 } from "../controllers/collectionController";
 
@@ -25,11 +24,6 @@ collection.get(
     getCollectionInformation
 );
 
-// Export collection report as Markdown
-collection.get(
-    "/export/md",
-    exportCollectionMarkdown
-);
 
 // Export collection report as PDF
 collection.get(
