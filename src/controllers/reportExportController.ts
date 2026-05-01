@@ -4,6 +4,7 @@ import { successResponse, errorResponse, STATUS_CODES } from "../utils/response"
 import { captureServiceError } from "../utils/sentry";
 import {
   exportReportPdfService,
+  exportReportHtmlService,
   emailReportService,
   printPatientReportService,
   updateReportImageService,
@@ -37,6 +38,29 @@ export const exportReportPdf = async (c: AppContext) => {
   }
 };
 
+export const exportReportHtml = async (c: AppContext) => {
+  try {
+    const caseId = c.req.param("caseId");
+    const reportId = c.req.param("reportId");
+    if (!caseId || !reportId) return errorResponse(c, "caseId and reportId are required", "caseId and reportId are required", STATUS_CODES.BAD_REQUEST);
+
+    const user = c.get("user");
+
+    const result = await exportReportHtmlService(c.env, user.id, user.email ?? "", caseId, reportId);
+    if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
+
+    return new Response(result.data!.html, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+      },
+    });
+  } catch (err) {
+    captureServiceError(err, "exportReportHtml");
+    return errorResponse(c, err, "Internal Server Error", STATUS_CODES.INTERNAL_SERVER_ERROR);
+  }
+};
+
 export const emailReport = async (c: AppContext) => {
   try {
     const caseId = c.req.param("caseId");
@@ -47,9 +71,13 @@ export const emailReport = async (c: AppContext) => {
     const toEmail = json.email;
     if (!toEmail || typeof toEmail !== "string") return errorResponse(c, "Destination email is required", "Destination email is required", STATUS_CODES.BAD_REQUEST);
 
+    // Optional parameters for report selection and signed URLs
+    const selectedReportIds = json.selectedReportIds as string[] | undefined;
+    const includeSignedUrls = json.includeSignedUrls as boolean | undefined;
+
     const user = c.get("user");
 
-    const result = await emailReportService(c.env, user.id, user.email ?? "", caseId, reportId, toEmail);
+    const result = await emailReportService(c.env, user.id, user.email ?? "", caseId, reportId, toEmail, selectedReportIds, includeSignedUrls);
     if (result.error) return errorResponse(c, result.error, String(result.error), result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR);
 
     return successResponse(c, result.data, "Success", STATUS_CODES.OK);

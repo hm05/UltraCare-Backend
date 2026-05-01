@@ -4,6 +4,7 @@ import { generateHtml } from "../utils/pdfExport";
 import { generateFormFFromCase } from "../utils/formFGenerator";
 import { getDrizzle } from "../db/drizzle";
 import type { Env } from "../env";
+import { getSignedUrlHandlerService } from "./uploadService";
 import { 
   users, 
   caseReports, 
@@ -24,10 +25,9 @@ export interface ServiceResult<T> {
 // Simple Template Functions (Cloudflare Workers compatible)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function generateHtmlTemplate(context: any): string {
-  // Null-safe: report content and description are nullable in the DB.
-  // Passing null to .replace() throws "Cannot read properties of null".
-  const escapeHtml = (text: string | null | undefined): string => {
+function generateHtmlTemplate(context: any, singleReportOnly: boolean = false): string {
+  // Escape text content but preserve HTML in report content
+  const escapeText = (text: string | null | undefined): string => {
     if (text == null) return '';
     return text
       .replace(/&/g, '&amp;')
@@ -36,92 +36,136 @@ function generateHtmlTemplate(context: any): string {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   };
+  
+  // For report content - preserve HTML formatting (bold, italic, lists, etc.) and newlines
+  const renderReportContent = (content: string | null | undefined): string => {
+    if (content == null) return '';
+    // Keep HTML tags intact, convert newlines to <br> for proper rendering
+    return content.replace(/\n/g, '<br>');
+  };
+
+  const reportContent = renderReportContent(context.report.content);
 
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Diagnostic Report - ${escapeHtml(context.patient.name)}</title>
+    <title>Diagnostic Report - ${escapeText(context.patient.name)}</title>
     <style>
+      :root {
+        --bg-color: #ffffff;
+        --text-color: #000000;
+        --text-secondary: #333333;
+        --border-color: #000000;
+        --header-bg: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg-color: #1a1a1a;
+          --text-color: #ffffff;
+          --text-secondary: #cccccc;
+          --border-color: #444444;
+          --header-bg: #2a2a2a;
+        }
+      }
       body {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         margin: 40px auto;
         max-width: 800px;
-        color: #000;
-        line-height: 1.5;
+        background: var(--bg-color);
+        color: var(--text-color);
+        line-height: 1.6;
+        padding: 20px;
       }
       .header {
-        border-bottom: 2px solid #000;
+        border-bottom: 2px solid var(--border-color);
         padding-bottom: 20px;
         margin-bottom: 30px;
+        background: var(--header-bg);
       }
-      h1 { margin: 0 0 4px; font-size: 28px; font-weight: 700; color: #000; }
-      .meta { font-size: 14px; color: #333; margin: 0; }
-      h2 { margin: 24px 0 12px; font-size: 18px; color: #000; border-bottom: 1px solid #000; padding-bottom: 6px; }
-      h3 { margin: 16px 0 8px; font-size: 16px; color: #000; }
+      h1 { margin: 0 0 4px; font-size: 28px; font-weight: 700; color: var(--text-color); }
+      .meta { font-size: 14px; color: var(--text-secondary); margin: 0; }
+      h2 { margin: 24px 0 12px; font-size: 18px; color: var(--text-color); border-bottom: 1px solid var(--border-color); padding-bottom: 6px; }
+      h3 { margin: 16px 0 8px; font-size: 16px; color: var(--text-color); }
       table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 15px; }
-      td { padding: 8px 12px; vertical-align: top; border-bottom: 1px solid #000; color: #000; }
-      .label { font-weight: 700; width: 35%; color: #333; }
-      .content-block { padding: 16px; margin-bottom: 16px; border: 1px solid #000; }
+      td { padding: 8px 12px; vertical-align: top; border-bottom: 1px solid var(--border-color); color: var(--text-color); }
+      .label { font-weight: 700; width: 35%; color: var(--text-secondary); }
+      .content-block { padding: 16px; margin-bottom: 16px; border: 1px solid var(--border-color); background: var(--header-bg); border-radius: 8px; }
+      .content-block ul, .content-block ol { margin: 8px 0; padding-left: 24px; }
+      .content-block li { margin: 4px 0; }
+      .content-block strong { font-weight: 700; }
+      .content-block em { font-style: italic; }
+      .content-block u { text-decoration: underline; }
+      .content-block s { text-decoration: line-through; }
+      .content-block sub { font-size: 0.75em; vertical-align: sub; }
+      .content-block sup { font-size: 0.75em; vertical-align: super; }
       .report-item { margin-bottom: 20px; }
-      .signature { margin-top: 60px; padding-top: 20px; border-top: 1px dashed #000; display: inline-block; min-width: 250px; }
+      .signature { margin-top: 60px; padding-top: 20px; border-top: 1px dashed var(--border-color); display: inline-block; min-width: 250px; color: var(--text-color); }
+      .report-content { line-height: 1.7; }
+      .report-content p { margin: 8px 0; }
       @media print {
-        body { margin: 0; padding: 20px; background: #fff; }
-        .content-block { border: 1px solid #000; }
+        body { margin: 0; padding: 20px; background: #fff !important; color: #000 !important; }
+        .content-block { border: 1px solid #000; background: #fff !important; }
+        h1, h2, h3 { color: #000 !important; }
+        td { color: #000 !important; }
       }
     </style>
   </head>
   <body>
     <div class="header">
       <h1>Diagnostic Report</h1>
-      <p class="meta">Generated: ${escapeHtml(context.generatedAt)}</p>
+      <p class="meta">Generated: ${escapeText(context.generatedAt)}</p>
     </div>
 
     <h2>Patient Information</h2>
     <table>
-      <tr><td class="label">Name</td><td>${escapeHtml(context.patient.name)}</td></tr>
-      <tr><td class="label">Age</td><td>${escapeHtml(context.patient.age)}</td></tr>
-      <tr><td class="label">Address</td><td>${escapeHtml(context.patient.address)}</td></tr>
-      <tr><td class="label">Guardian</td><td>${escapeHtml(context.patient.guardian_name)}</td></tr>
-      <tr><td class="label">Phone</td><td>${escapeHtml(context.patient.phone)}</td></tr>
+      <tr><td class="label">Name</td><td>${escapeText(context.patient.name)}</td></tr>
+      <tr><td class="label">Age</td><td>${escapeText(context.patient.age)}</td></tr>
+      <tr><td class="label">Address</td><td>${escapeText(context.patient.address)}</td></tr>
+      <tr><td class="label">Guardian</td><td>${escapeText(context.patient.guardian_name)}</td></tr>
+      <tr><td class="label">Phone</td><td>${escapeText(context.patient.phone)}</td></tr>
     </table>
 
     <h2>Case Details</h2>
     <table>
-      <tr><td class="label">Case Number</td><td>${escapeHtml(context.case.id)}</td></tr>
-      <tr><td class="label">Service Type</td><td>${escapeHtml(context.case.service_type)}</td></tr>
-      <tr><td class="label">Referred By</td><td>${escapeHtml(context.case.referred_by)}</td></tr>
-      <tr><td class="label">Case Date</td><td>${escapeHtml(context.case.created_at)}</td></tr>
+      <tr><td class="label">Case Number</td><td>${escapeText(context.case.id)}</td></tr>
+      <tr><td class="label">Service Type</td><td>${escapeText(context.case.service_type)}</td></tr>
+      <tr><td class="label">Referred By</td><td>${escapeText(context.case.referred_by)}</td></tr>
+      <tr><td class="label">Case Date</td><td>${escapeText(context.case.created_at)}</td></tr>
     </table>
 
-    <h2>Primary Report</h2>
+    <h2>${singleReportOnly ? 'Report' : 'Primary Report'}</h2>
     <div class="report-item content-block">
-      <h3>${escapeHtml(context.report.type)}</h3>
-      <div style="white-space: pre-wrap;">${escapeHtml(context.report.content)}</div>
-      ${context.report.description ? `<p class="meta" style="margin-top:12px;">Notes: ${escapeHtml(context.report.description)}</p>` : ''}
-      ${context.report.image_url ? `<img src="${escapeHtml(context.report.image_url)}" alt="Report Image" style="max-width:100%; margin-top:16px; border-radius:4px; border:1px solid #e5e7eb;" />` : ''}
-      <p class="meta" style="margin-top:12px;">Logged: ${escapeHtml(context.report.created_at)}</p>
+      <h3>${escapeText(context.report.type)}</h3>
+      <div class="report-content">${reportContent}</div>
+      ${context.report.description ? `<p class="meta" style="margin-top:12px;">Notes: ${escapeText(context.report.description)}</p>` : ''}
+      ${context.report.image_url ? `
+        ${context.report.signed_image_url ? `<a href="${context.report.signed_image_url}" target="_blank" style="color: var(--accent, #3b82f6); display: inline-block; margin-top:12px;">View Attached Image</a>` : ''}
+        <img src="${escapeText(context.report.image_url)}" alt="Report Image" style="max-width:100%; margin-top:16px; border-radius:4px; border:1px solid var(--border-color);" />
+      ` : ''}
+      <p class="meta" style="margin-top:12px;">Logged: ${escapeText(context.report.created_at)}</p>
     </div>
 
-    ${context.allReports.length > 0 ? `
+    ${!singleReportOnly && context.allReports.filter((r: any) => r.id !== context.report.id).length > 0 ? `
       <h2>Additional Reports</h2>
-      ${context.allReports.map((report: any) => `
+      ${context.allReports.filter((r: any) => r.id !== context.report.id).map((report: any) => `
         <div class="report-item content-block">
-          <h3>${escapeHtml(report.type)}</h3>
-          <div style="white-space: pre-wrap;">${escapeHtml(report.content)}</div>
-          ${report.description ? `<p class="meta" style="margin-top:12px;">Notes: ${escapeHtml(report.description)}</p>` : ''}
-          <p class="meta" style="margin-top:12px;">Logged: ${escapeHtml(report.created_at)}</p>
+          <h3>${escapeText(report.type)}</h3>
+          <div class="report-content">${renderReportContent(report.content)}</div>
+          ${report.description ? `<p class="meta" style="margin-top:12px;">Notes: ${escapeText(report.description)}</p>` : ''}
+          ${report.signed_image_url ? `<a href="${report.signed_image_url}" target="_blank" style="color: var(--accent, #3b82f6); display: inline-block; margin-top:12px;">View Attached Image</a>` : ''}
+          <p class="meta" style="margin-top:12px;">Logged: ${escapeText(report.created_at)}</p>
         </div>
       `).join('')}
     ` : ''}
 
-    ${context.documents.length > 0 ? `
+    ${!singleReportOnly && context.documents.length > 0 ? `
       <h2>Attached Documents</h2>
       <table>
         ${context.documents.map((doc: any) => `
         <tr>
-          <td class="label">${escapeHtml(doc.file_name)}</td>
-          <td>${escapeHtml(doc.notes)} <br/><span class="meta">${escapeHtml(doc.created_at)}</span></td>
+          <td class="label">${doc.signed_url ? `<a href="${doc.signed_url}" target="_blank" style="color: var(--accent, #3b82f6);">${escapeText(doc.file_name)}</a>` : escapeText(doc.file_name)}</td>
+          <td>${escapeText(doc.notes)} <br/><span class="meta">${escapeText(doc.created_at)}</span></td>
         </tr>
         `).join('')}
       </table>
@@ -129,8 +173,8 @@ function generateHtmlTemplate(context: any): string {
 
     ${context.doctor ? `
     <div class="signature">
-      <strong>${escapeHtml(context.doctor.name)}</strong><br/>
-      <span class="meta">${escapeHtml(context.doctor.email)}</span>
+      <strong>${escapeText(context.doctor.name)}</strong><br/>
+      <span class="meta">${escapeText(context.doctor.email)}</span>
     </div>
     ` : ''}
   </body>
@@ -277,11 +321,38 @@ export const exportReportPdfService = async (
   const context = result.data;
   
   try {
-    const html = generateHtmlTemplate(context);
+    const html = generateHtmlTemplate(context, false); // PDF shows all reports
     const filename = `report-${context.patient.name}-${context.report.id}.pdf`;
     return { data: { html, filename } };
   } catch (templateError: any) {
     captureServiceError(templateError, "exportReportPdfService", {
+      error: templateError.message,
+      stack: templateError.stack,
+      caseId,
+      reportId,
+      contextKeys: Object.keys(context).join(", ")
+    });
+    return { error: "Failed to generate report template", status: 500 };
+  }
+};
+
+export const exportReportHtmlService = async (
+  env: Env,
+  userId: string,
+  userEmail: string,
+  caseId: string,
+  reportId: string,
+): Promise<ServiceResult<{ html: string }>> => {
+  const result = await loadReportContextService(env, userId, userEmail, caseId, reportId);
+  if (result.error) return { error: result.error, status: result.status };
+
+  const context = result.data;
+  
+  try {
+    const html = generateHtmlTemplate(context, true); // HTML preview shows only the specific report
+    return { data: { html } };
+  } catch (templateError: any) {
+    captureServiceError(templateError, "exportReportHtmlService", {
       error: templateError.message,
       stack: templateError.stack,
       caseId,
@@ -299,27 +370,66 @@ export const emailReportService = async (
   caseId: string,
   reportId: string,
   toEmail: string,
+  selectedReportIds?: string[], // Optional: specific reports to include
+  includeSignedUrls?: boolean, // Optional: generate signed URLs for images
 ): Promise<ServiceResult<{ message: string }>> => {
   const result = await loadReportContextService(env, userId, userEmail, caseId, reportId);
   if (result.error) return { error: result.error, status: result.status };
 
   const context = result.data;
-  const html    = generateHtmlTemplate(context);
-  const subject = `Diagnostic Report for ${context.patient.name}`;
+  
+  // Filter reports if specific IDs provided
+  if (selectedReportIds && selectedReportIds.length > 0) {
+    // Filter allReports
+    context.allReports = context.allReports.filter((r: any) => 
+      selectedReportIds.includes(r.id)
+    );
+    
+    // If the primary report is not in selected IDs, use the first selected report as primary
+    if (!selectedReportIds.includes(context.report.id) && context.allReports.length > 0) {
+      context.report = context.allReports[0];
+    }
+  }
 
   const attachments: any[] = [];
 
+  // Process documents with signed URLs FIRST (before generating HTML)
   if (context.documents && Array.isArray(context.documents)) {
-    context.documents.filter((d: any) => d.file_url).forEach((d: any) => {
-      attachments.push({ filename: d.file_name || "attachment", path: d.file_url });
-    });
+    for (const doc of context.documents.filter((d: any) => d.file_url)) {
+      if (includeSignedUrls) {
+        // Generate signed URL for the document
+        const signedUrlResult = await getSignedUrlHandlerService(env, doc.file_url);
+        if (signedUrlResult.data?.signedUrl) {
+          doc.signed_url = signedUrlResult.data.signedUrl;
+        }
+      }
+      attachments.push({ filename: doc.file_name || "attachment", path: doc.file_url });
+    }
   }
 
-  if (context.allReports && Array.isArray(context.allReports)) {
-    context.allReports.filter((r: any) => r.image_url).forEach((r: any) => {
-      attachments.push({ filename: `report-${r.id}.jpg`, path: r.image_url });
-    });
+  // Process report images with signed URLs FIRST (before generating HTML)
+  // Also include primary report image
+  const reportsWithImages = [
+    ...(context.report?.image_url ? [context.report] : []),
+    ...(context.allReports || []).filter((r: any) => r.image_url && r.id !== context.report?.id)
+  ];
+  
+  for (const report of reportsWithImages) {
+    if (includeSignedUrls && report.image_url) {
+      // Generate signed URL for the report image
+      const signedUrlResult = await getSignedUrlHandlerService(env, report.image_url);
+      if (signedUrlResult.data?.signedUrl) {
+        report.signed_image_url = signedUrlResult.data.signedUrl;
+      }
+    }
+    if (report.image_url) {
+      attachments.push({ filename: `report-${report.id}.jpg`, path: report.image_url });
+    }
   }
+  
+  // NOW generate HTML after signed URLs are attached to the objects
+  const html    = generateHtmlTemplate(context);
+  const subject = `Diagnostic Report for ${context.patient.name}`;
 
   await sendMail(env, toEmail, subject, html, attachments);
 

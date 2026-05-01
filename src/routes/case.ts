@@ -17,6 +17,7 @@ import {
 } from "../controllers/caseController";
 import {
   exportReportPdf,
+  exportReportHtml,
   printPatientReport,
   updateReportImage,
   updateReportDescription,
@@ -102,6 +103,11 @@ caseRoutes.get(
 caseRoutes.get(
   "/:caseId/reports/:reportId/export/pdf",
   exportReportPdf,
+);
+
+caseRoutes.get(
+  "/:caseId/reports/:reportId/export/html",
+  exportReportHtml,
 );
 
 // Used to generate Form F for patient
