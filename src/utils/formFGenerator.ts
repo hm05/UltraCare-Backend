@@ -19,11 +19,13 @@ interface FormFData {
   // Organization (Section A: 1. Name & address, 2. Registration No.)
   organizationName: string;
   organizationFullLine: string; // Name, address, city, Ph: ...
-  registrationNumber: string;
   organizationAddress: string;
+  organizationPhone: string;
+  registrationNumber: string;
 
   // Patient
   patientName: string;
+  patientAge?: string;
   numberOfBoys?: number;
   numberOfGirls?: number;
   guardianName: string;
@@ -41,6 +43,8 @@ interface FormFData {
   // Service
   serviceType: string;
   caseDate: string;
+  indication?: string;
+  procedureResult?: string;
 
   // Doctor (Section B: 9. Name of Doctor)
   doctorName: string;
@@ -136,8 +140,8 @@ export function generateFormFHTML(data: FormFData): string {
   ];
 
   // Check service type for checkbox
-  const isSonography = data.serviceType.toLowerCase().includes('sonography');
-  const isObsSonography = data.serviceType.toLowerCase().includes('obs');
+  // const isSonography = data.serviceType.toLowerCase().includes('sonography');
+  // const isObsSonography = data.serviceType.toLowerCase().includes('obs');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -235,8 +239,7 @@ export function generateFormFHTML(data: FormFData): string {
   </style>
 </head>
 <body>
-  <button class="print-button" onclick="window.print()">🖨️ Print Form F</button>
-  
+    
   <div class="form-container">
     <!-- Form F Background Image -->
     <img src="https://objectstorage.ap-mumbai-1.oraclecloud.com/n/bmuzdalqtcix/b/UltraCare-assets/o/formg2020.jpg" alt="Form F" class="form-image" />
@@ -251,12 +254,6 @@ export function generateFormFHTML(data: FormFData): string {
         ${overlay.color ? `color: ${overlay.color};` : ''}
       ">${overlay.text}</div>
     `).join('')}
-    
-    <!-- Checkboxes for service type (Section B, Line 11) -->
-    <div class="checkbox ${isSonography && !isObsSonography ? 'checked' : ''}" 
-         style="left: ${pxToPctX(180)}%; top: ${pxToPctY(640)}%;"></div>
-    <div class="checkbox ${isObsSonography ? 'checked' : ''}" 
-         style="left: ${pxToPctX(180)}%; top: ${pxToPctY(660)}%;"></div>
   </div>
 </body>
 </html>`;
@@ -297,15 +294,17 @@ export async function generateFormFFromCase(
   const formData: FormFData = {
     organizationName: organizationData?.name || "___________",
     organizationFullLine: buildOrgFullLine(organizationData || {}),
-    registrationNumber: regNo,
     organizationAddress: [
       organizationData?.address,
       organizationData?.city,
     ]
       .filter(Boolean)
       .join(", ") || "___________",
+    organizationPhone: organizationData?.phone || "",
+    registrationNumber: regNo,
 
     patientName: patientData?.name || "___________",
+    patientAge: patientData?.age_years ? `${patientData.age_years}y ${patientData.age_months || 0}m` : undefined,
     numberOfBoys: patientData?.number_of_boys,
     numberOfGirls: patientData?.number_of_girls,
     guardianName: patientData?.guardian_name || "___________",
@@ -313,7 +312,6 @@ export async function generateFormFFromCase(
       patientData?.address_line_1,
       patientData?.area,
       patientData?.city,
-      patientData?.pincode,
     ]
       .filter(Boolean)
       .join(", ") || "___________",
@@ -366,73 +364,94 @@ export function generateFormFHTMLWithSignedUrl(
   const fillRegNo = shouldFill(formFConfig, "fillRegistrationNo");
   const fillDoctor = shouldFill(formFConfig, "fillDoctorName");
 
-  // Text field positions (in pixels, relative to A4 at 96 DPI) – tune to match your Form F image
+  // Text field positions (in pixels, relative to A4 at 96 DPI)
+  // Calibrated based on formg2020.jpg (standard PC&PNDT Form F)
   const overlays: TextOverlay[] = [
-    // Section A - 1. Name & Complete address of the Genetic Clinic/Ultrasound Clinic/Imaging Centre
-    ...(fillOrg ? [{ text: data.organizationFullLine, x: 130, y: 150, fontSize: 10, maxWidth: 380 }] : []),
+    // === SECTION A (LEFT SIDE) ===
+    
+    // Section A - 1. Name & Complete address of the Genetic Clinic
+    ...(fillOrg ? [{ text: data.organizationName, x: 110, y: 115, fontSize: 9, maxWidth: 350 }] : []),
+    ...(fillOrg ? [{ text: data.organizationAddress, x: 110, y: 135, fontSize: 9, maxWidth: 350 }] : []),
+    ...(fillOrg && data.organizationPhone ? [{ text: `Ph: ${data.organizationPhone}`, x: 110, y: 150, fontSize: 9 }] : []),
+    
     // Section A - 2. Registration No.
-    ...(fillRegNo ? [{ text: data.registrationNumber, x: 145, y: 205 }] : []),
-
-    // Section A - 3. Patient's Name
-    { text: data.patientName, x: 135, y: 228, fontSize: 11, maxWidth: 260, color: "#000" },
-    // Section A - 4. Total No of living Children
-    {
-      text: `${data.numberOfBoys ?? "___"} Sons, ${data.numberOfGirls ?? "___"} Daughters`,
-      x: 330,
-      y: 255,
-      fontSize: 11,
-    },
-    // Section A - 5. Husband's/wife's/Father's/Mother's Name (Guardian)
-    { text: data.guardianName, x: 165, y: 350, fontSize: 11, maxWidth: 260 },
+    ...(fillRegNo ? [{ text: data.registrationNumber, x: 135, y: 165, fontSize: 9 }] : []),
+    
+    // Section A - 3. Patient's Name (left side)
+    { text: data.patientName, x: 135, y: 195, fontSize: 10, maxWidth: 280 },
+    // Section A - 3. Age (to the right of name field)
+    { text: `${data.patientAge || ""}`, x: 340, y: 215, fontSize: 9 },
+    
+    // Section A - 4. Total No of living Children (at specific positions)
+    // Sons count (line a)
+    { text: `${data.numberOfBoys ?? ""}`, x: 337, y: 257, fontSize: 9 },
+    // Daughters count (line b)
+    { text: `${data.numberOfGirls ?? ""}`, x: 363, y: 275, fontSize: 9 },
+    
+    // Section A - 5. Husband's/Wife's/Father's/Mother's Name (Guardian)
+    { text: data.guardianName, x: 220, y: 317, fontSize: 10, maxWidth: 300 },
+    
+    // === SECTION A (RIGHT SIDE - Items 6,7,8) ===
+    
     // Section A - 6. Full Postal Address of the patient with Contact no.
-    {
-      text: `${data.patientAddress}${data.patientPhone ? ` | Ph: ${data.patientPhone}` : ""}`,
-      x: 460,
-      y: 155,
-      fontSize: 10,
-      maxWidth: 300,
-    },
-    // Section A - 7(a). Referred by (Full name and address of Doctor(s)/Genetic Counseling Centre)
-    { text: data.referralDoctorName, x: 460, y: 285, fontSize: 11, maxWidth: 300 },
+    { text: data.patientAddress, x: 670, y: 126, fontSize: 9, maxWidth: 260 },
+    { text: `Ph: ${data.patientPhone}`, x: 520, y: 155, fontSize: 9 },
+    
+    // Section A - 7(a). Referred by (Full name and address of Doctor)
+    { text: data.referralDoctorName, x: 420, y: 188, fontSize: 9, maxWidth: 250 },
+    
     // Section A - 8. Last Menstrual Period or weeks of pregnancy
     {
       text: data.lmp
-        ? `LMP: ${data.lmp} | ${data.pregnancyWeeks ?? ""}w ${data.pregnancyDays ?? ""}d`
-        : "___________________",
-      x: 460,
-      y: 415,
-      fontSize: 11,
+        ? `${data.pregnancyWeeks ?? ""}w ${data.pregnancyDays ?? ""}d`
+        : "",
+      x: 620,
+      y: 316,
+      fontSize: 9,
     },
-
+    
+    // === SECTION B (Doctor/Procedure Info) ===
+    
     // Section B - 9. Name of the Doctor performing the procedures
-    ...(fillDoctor ? [{ text: `Dr. ${data.doctorName}`, x: 155, y: 455, fontSize: 11, maxWidth: 260 }] : []),
+    ...(fillDoctor ? [{ text: `Dr. ${data.doctorName}`, x: 150, y: 400, fontSize: 9, maxWidth: 300 }] : []),
+    
+
+    // Section B - 12. Date on which Declaration of pregnancy was obtained
+    { text: `${data.lmp}`, x: 290, y: 632, fontSize: 9 },
+
     // Section B - 13. Date on which Procedures carried out
-    { text: data.caseDate, x: 155, y: 605, fontSize: 11 },
+    { text: data.caseDate, x: 187, y: 646, fontSize: 9 },
+    
+    // Section B - 14. Indication(s) for the procedure
+    { text: data.indication || "Routine prenatal screening", x: 147, y: 620, fontSize: 9, maxWidth: 600 },
+    
+    // Section B - 15. Result of the procedure
+    { text: data.procedureResult || "No abnormality detected", x: 40, y: 684, fontSize: 9, maxWidth: 600 },
 
-    // Bottom – Patient signature section
-    { text: data.patientName, x: 120, y: 800, fontSize: 10 },
-    { text: data.caseDate, x: 120, y: 820, fontSize: 9 },
-
-    // Bottom – Doctor signature section (only if fillDoctorName)
+    // === DECLARATION SECTION (Bottom) ===
+    
+    // Patient declaration - left side
+    { text: data.patientName, x: 110, y: 802, fontSize: 9 },
+    { text: data.caseDate, x: 50, y: 833, fontSize: 9 },
+    
+    // Doctor declaration - right side
     ...(fillDoctor
       ? [
-          { text: `Dr. ${data.doctorName}`, x: 520, y: 800, fontSize: 10, maxWidth: 250 },
-          { text: "M.D. (RADIODIAGNOSIS)", x: 520, y: 820, fontSize: 9 },
-          { text: `Reg. No.: ${data.doctorRegistration}`, x: 520, y: 835, fontSize: 9 },
+          { text: `Dr. ${data.doctorName}`, x: 450, y: 735, fontSize: 9, maxWidth: 280 },
+          { text: `Reg. No.: ${data.doctorRegistration}`, x: 450, y: 765, fontSize: 9 },
         ]
       : []),
-
-    // Declaration section
-    { text: data.patientName, x: 330, y: 935, fontSize: 10, maxWidth: 260 },
-    ...(fillDoctor ? [{ text: data.doctorName, x: 90, y: 935, fontSize: 10, maxWidth: 220 }] : []),
-    ...(fillRegNo ? [{ text: data.doctorRegistration, x: 130, y: 970, fontSize: 9 }] : []),
-    { text: data.caseDate, x: 100, y: 1035, fontSize: 9 },
-    ...(fillDoctor ? [{ text: `Dr. ${data.doctorName}`, x: 520, y: 1035, fontSize: 10, maxWidth: 250 }] : []),
+    
+    // Declaration bottom section
+    ...(fillRegNo ? [{ text: data.doctorRegistration, x: 125, y: 900, fontSize: 9 }] : []),
+    { text: data.patientName, x: 90, y: 940, fontSize: 10 },
+    { text: data.caseDate, x: 75, y: 995, fontSize: 9 },
+    ...(fillDoctor ? [{ text: `Dr. ${data.doctorName}`, x: 450, y: 960, fontSize: 9 }] : []),
   ].flat();
 
   // Check service type for checkbox
-  const isSonography = data.serviceType.toLowerCase().includes('sonography');
-  const isObsSonography = data.serviceType.toLowerCase().includes('obs');
+  // const isSonography = data.serviceType.toLowerCase().includes('sonography');
+  // const isObsSonography = data.serviceType.toLowerCase().includes('obs');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -530,8 +549,7 @@ export function generateFormFHTMLWithSignedUrl(
   </style>
 </head>
 <body>
-  <button class="print-button" onclick="window.print()">🖨️ Print Form F</button>
-  
+    
   <div class="form-container">
     <!-- Form F Background Image -->
     <img src="${formImageSignedUrl}" alt="Form F" class="form-image" />
@@ -546,12 +564,6 @@ export function generateFormFHTMLWithSignedUrl(
         ${overlay.color ? `color: ${overlay.color};` : ''}
       ">${overlay.text}</div>
     `).join('')}
-    
-    <!-- Checkboxes for service type (Section B, Line 11) -->
-    <div class="checkbox ${isSonography && !isObsSonography ? 'checked' : ''}" 
-         style="left: ${pxToPctX(180)}%; top: ${pxToPctY(520)}%;"></div>
-    <div class="checkbox ${isObsSonography ? 'checked' : ''}" 
-         style="left: ${pxToPctX(180)}%; top: ${pxToPctY(540)}%;"></div>
   </div>
 </body>
 </html>`;
