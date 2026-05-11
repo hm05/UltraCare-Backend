@@ -6,6 +6,9 @@ import {
   patientSearch,
   patientChronology,
 } from "../controllers/patientController";
+import {
+  getPatientDetail,
+} from "../controllers/caseController";
 
 const patientRoutes = new Hono<AppBindings>();
 
@@ -19,6 +22,12 @@ patientRoutes.use(
 patientRoutes.get(
   "/search",
   patientSearch
+);
+
+// Get patient details
+patientRoutes.get(
+  "/:patientId",
+  getPatientDetail
 );
 
 // Patient chronology — doctor only

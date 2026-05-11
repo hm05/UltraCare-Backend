@@ -8,6 +8,13 @@
       "when": 1746000000000,
       "tag": "0000_initial_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1777900092189,
+      "tag": "0001_bored_tigra",
+      "breakpoints": true
     }
   ]
 }

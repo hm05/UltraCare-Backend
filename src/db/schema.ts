@@ -191,6 +191,20 @@ export const activityLogs = pgTable("activity_logs", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const visits = pgTable("visits", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  caseId: uuid("case_id").notNull().references(() => cases.id, { onDelete: "cascade" }),
+  organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+  visitDate: timestamp("visit_date").notNull(),
+  reason: text("reason"),
+  attendingStaffId: uuid("attending_staff_id").references(() => staff.id, { onDelete: "set null" }),
+  clinicalNotes: text("clinical_notes"),
+  amount: numeric("amount"),
+  paymentMode: text("payment_mode"),
+  createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const contactRequests = pgTable("contact_requests", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name"),
@@ -272,6 +286,7 @@ export const casesRelations = relations(cases, ({ one, many }) => ({
   }),
   reports: many(caseReports),
   attachments: many(reportAttachments),
+  visits: many(visits),
 }));
 
 export const caseReportsRelations = relations(caseReports, ({ one, many }) => ({
@@ -325,6 +340,25 @@ export const activityLogsRelations = relations(activityLogs, ({ one }) => ({
   }),
   user: one(users, {
     fields: [activityLogs.userId],
+    references: [users.id],
+  }),
+}));
+
+export const visitsRelations = relations(visits, ({ one }) => ({
+  case: one(cases, {
+    fields: [visits.caseId],
+    references: [cases.id],
+  }),
+  organization: one(organizations, {
+    fields: [visits.organizationId],
+    references: [organizations.id],
+  }),
+  attendingStaff: one(staff, {
+    fields: [visits.attendingStaffId],
+    references: [staff.id],
+  }),
+  createdBy: one(users, {
+    fields: [visits.createdByUserId],
     references: [users.id],
   }),
 }));
