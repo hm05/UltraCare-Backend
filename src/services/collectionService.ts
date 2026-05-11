@@ -89,7 +89,7 @@ async function fetchCollectionData(
   const mappedVisits = visitsData.map((v: any) => ({
     id: v.id,
     case_number: v.case?.caseNumber || '—',
-    service_type: 'Revisit',
+    service_type: v.case?.serviceType || 'Other',
     amount: v.amount,
     payment_mode: v.paymentMode,
     created_at: v.visitDate,
