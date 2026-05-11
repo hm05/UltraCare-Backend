@@ -70,13 +70,16 @@ export const getDoctorDashboardService = async (
       orderBy: [sql`${casesSchema.createdAt} DESC`]
     });
 
-    // Get visits for the same date range
+    // Get visits for the same date range (join case to get serviceType)
     const visitsData = await db.query.visits.findMany({
       where: and(
         eq(visitsSchema.organizationId, profile.organizationId),
         gte(visitsSchema.visitDate, startOfDay),
         lte(visitsSchema.visitDate, endOfDay)
-      )
+      ),
+      with: {
+        case: { columns: { serviceType: true } }
+      }
     });
 
     const serviceCollection: Record<string, { count: number; amount: number }> = {};
@@ -95,21 +98,19 @@ export const getDoctorDashboardService = async (
       totalCollection += amount;
     });
 
-    // Add visit amounts to collection and to a "Revisits" category
-    let revisitTotal = 0;
+    // Add visit amounts under the parent case's service type
     visitsData.forEach((visit: any) => {
       const amount = Number(visit.amount) || 0;
-      revisitTotal += amount;
-      totalCollection += amount;
-    });
+      const serviceType = visit.case?.serviceType || "Other";
 
-    // Add revisits as a service category
-    if (revisitTotal > 0) {
-      serviceCollection["Revisits"] = {
-        count: visitsData.length,
-        amount: revisitTotal
-      };
-    }
+      totalCollection += amount;
+
+      if (!serviceCollection[serviceType]) {
+        serviceCollection[serviceType] = { count: 0, amount: 0 };
+      }
+      serviceCollection[serviceType].count += 1;
+      serviceCollection[serviceType].amount += amount;
+    });
 
     const collectionByService = Object.entries(serviceCollection).map(
       ([serviceType, data]) => ({ serviceType, count: data.count, amount: data.amount }),
