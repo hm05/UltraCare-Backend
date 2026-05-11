@@ -18,7 +18,9 @@ import {
   logVisitService,
   createReportService,
   getDailyCasesService,
+  getDailyRevisitsService,
   getCaseDetailService,
+  getPatientDetailService,
   listAllCasesService,
   deleteReportService,
   createDocumentService,
@@ -269,6 +271,31 @@ export const getDailyCases = async (c: AppContext) => {
   }
 };
 
+export const getDailyRevisits = async (c: AppContext) => {
+  try {
+    const dateQuery = c.req.query("date") ?? new Date().toISOString().split("T")[0];
+    const parsed = dailyCasesQuerySchema.safeParse({ date: dateQuery });
+    if (!parsed.success) return validationError(c, parsed.error);
+
+    const authedUser = c.get("user");
+    const result = await getDailyRevisitsService(c.env, authedUser.id, parsed.data.date ?? dateQuery);
+
+    if (result.error) {
+      return errorResponse(
+        c,
+        result.error,
+        String(result.error),
+        result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR
+      );
+    }
+
+    return successResponse(c, result.data, "Daily revisits fetched successfully", STATUS_CODES.OK);
+  } catch (error) {
+    captureServiceError(error, "caseController.getDailyRevisits");
+    return errorResponse(c, "INTERNAL_ERROR", "Failed to fetch daily revisits", STATUS_CODES.INTERNAL_SERVER_ERROR);
+  }
+};
+
 export const getCaseDetail = async (c: AppContext) => {
   try {
     const caseId = c.req.param("caseId");
@@ -286,10 +313,34 @@ export const getCaseDetail = async (c: AppContext) => {
       );
     }
 
-    return successResponse(c, result.data, "Case fetched successfully", STATUS_CODES.OK);
+    return successResponse(c, result.data, "Case details fetched successfully", STATUS_CODES.OK);
   } catch (error) {
     captureServiceError(error, "caseController.getCaseDetail");
-    return errorResponse(c, "INTERNAL_ERROR", "Failed to fetch case detail", STATUS_CODES.INTERNAL_SERVER_ERROR);
+    return errorResponse(c, "INTERNAL_ERROR", "Failed to fetch case details", STATUS_CODES.INTERNAL_SERVER_ERROR);
+  }
+};
+
+export const getPatientDetail = async (c: AppContext) => {
+  try {
+    const patientId = c.req.param("patientId");
+    if (!patientId) return errorResponse(c, "MISSING_PATIENT_ID", "Patient ID required", STATUS_CODES.BAD_REQUEST);
+
+    const authedUser = c.get("user");
+    const result = await getPatientDetailService(c.env, authedUser.id, patientId);
+
+    if (result.error) {
+      return errorResponse(
+        c,
+        result.error,
+        String(result.error),
+        result.status ?? STATUS_CODES.INTERNAL_SERVER_ERROR
+      );
+    }
+
+    return successResponse(c, result.data, "Patient details fetched successfully", STATUS_CODES.OK);
+  } catch (error) {
+    captureServiceError(error, "caseController.getPatientDetail");
+    return errorResponse(c, "INTERNAL_ERROR", "Failed to fetch patient details", STATUS_CODES.INTERNAL_SERVER_ERROR);
   }
 };
 
@@ -298,9 +349,10 @@ export const listAllCases = async (c: AppContext) => {
     const q = c.req.query("q") ?? "";
     const page = parseInt(c.req.query("page") ?? "1", 10);
     const limit = parseInt(c.req.query("limit") ?? "10", 10);
+    const patientId = c.req.query("patientId") ?? undefined;
 
     const authedUser = c.get("user");
-    const result = await listAllCasesService(c.env, authedUser.id, q, page, limit);
+    const result = await listAllCasesService(c.env, authedUser.id, q, page, limit, patientId);
 
     if (result.error) {
       return errorResponse(

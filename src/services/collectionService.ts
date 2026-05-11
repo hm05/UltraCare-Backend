@@ -4,7 +4,7 @@ import { generateCollectionExcel } from "../utils/excelExport";
 import { captureServiceError } from "../utils/sentry";
 import { getDrizzle } from "../db/drizzle";
 import type { Env } from "../env";
-import { cases as casesSchema, users } from "../db/schema";
+import { cases as casesSchema, users, visits as visitsSchema } from "../db/schema";
 import { eq, and, sql, gte, lte } from "drizzle-orm";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -44,7 +44,8 @@ async function fetchCollectionData(
   const start = new Date(`${startDate}T00:00:00.000+05:30`);
   const end   = new Date(`${endDate}T23:59:59.999+05:30`);
 
-  const data = await db.query.cases.findMany({
+  // Fetch cases
+  const casesData = await db.query.cases.findMany({
     where: and(
       eq(casesSchema.organizationId, organizationId),
       eq(casesSchema.isDeleted, false),
@@ -57,15 +58,49 @@ async function fetchCollectionData(
     orderBy: [sql`${casesSchema.createdAt} DESC`]
   });
 
-  return data.map((c: any) => ({
+  // Fetch visits
+  const visitsData = await db.query.visits.findMany({
+    where: and(
+      eq(visitsSchema.organizationId, organizationId),
+      gte(visitsSchema.visitDate, start),
+      lte(visitsSchema.visitDate, end)
+    ),
+    with: {
+      case: {
+        with: {
+          patient: { columns: { name: true } }
+        }
+      }
+    },
+    orderBy: [sql`${visitsSchema.visitDate} DESC`]
+  });
+
+  const mappedCases = casesData.map((c: any) => ({
     id: c.id,
     case_number: c.caseNumber,
     service_type: c.serviceType,
     amount: c.amount,
     payment_mode: c.paymentMode,
     created_at: c.createdAt,
-    patient: c.patient
+    patient: c.patient,
+    is_revisit: false
   }));
+
+  const mappedVisits = visitsData.map((v: any) => ({
+    id: v.id,
+    case_number: v.case?.caseNumber || '—',
+    service_type: 'Revisit',
+    amount: v.amount,
+    payment_mode: v.paymentMode,
+    created_at: v.visitDate,
+    patient: v.case?.patient || { name: '—' },
+    is_revisit: true,
+    reason: v.reason
+  }));
+
+  return [...mappedCases, ...mappedVisits].sort((a, b) => 
+    new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
 }
 
 function processCollectionData(cases: any[]): CollectionSummary {

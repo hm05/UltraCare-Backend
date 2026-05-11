@@ -9,7 +9,9 @@ import {
   organizationSettings,
   activityLogs,
   caseReports,
-  reportAttachments
+  reportAttachments,
+  visits as visitsSchema,
+  staff
 } from "../db/schema";
 import { eq, and, desc, sql, ilike, gte, lte, or, isNull } from "drizzle-orm";
 import { createOrgRepository, withOrgFilter } from "../db/repository";
@@ -366,7 +368,7 @@ export const logVisitService = async (
 
     const db = createOrgRepository(profileData.organizationId, baseDb);
 
-    const { visitDate, notes, amount, paymentMode } = body;
+    const { visitDate, reason, attendingStaffId, clinicalNotes, amount, paymentMode } = body;
 
     const existingCase = await db.query.cases.findFirst({
       where: eq(casesSchema.id, caseId),
@@ -379,15 +381,42 @@ export const logVisitService = async (
 
     const effectiveVisitDate = visitDate ? new Date(visitDate) : new Date();
 
-    const visit = null;
+    const [visit] = await db.insert(visitsSchema).values({
+      caseId,
+      organizationId: profileData.organizationId,
+      visitDate: effectiveVisitDate,
+      reason: reason || null,
+      attendingStaffId: attendingStaffId || null,
+      clinicalNotes: clinicalNotes || null,
+      amount: amount !== undefined ? String(amount) : null,
+      paymentMode: paymentMode || null,
+      createdByUserId: userId,
+    }).returning({
+      id: sql<string>`id`,
+      case_id: sql<string>`case_id`,
+      organization_id: sql<string>`organization_id`,
+      visit_date: sql<Date>`visit_date`,
+      reason: sql<string | null>`reason`,
+      attending_staff_id: sql<string | null>`attending_staff_id`,
+      clinical_notes: sql<string | null>`clinical_notes`,
+      amount: sql<string | null>`amount`,
+      payment_mode: sql<string | null>`payment_mode`,
+      created_by_user_id: sql<string | null>`created_by_user_id`,
+      created_at: sql<Date>`created_at`
+    });
 
     if (!visit) {
       return { error: "Unable to log visit", status: 500 };
     }
 
-    if (amount && paymentMode) {
-      
-    }
+    await baseDb.insert(activityLogs).values({
+      organizationId: profileData.organizationId,
+      userId,
+      action: "logged_visit",
+      entityType: "case",
+      entityId: caseId,
+      details: { visit_date: effectiveVisitDate.toISOString(), reason }
+    }).catch(() => {});
 
     return { data: visit };
   } catch (err) {
@@ -537,6 +566,78 @@ export const getDailyCasesService = async (
   }
 };
 
+export const getDailyRevisitsService = async (
+  env: Env,
+  userId: string,
+  dateStr: string,
+) => {
+  try {
+    const baseDb = getDrizzle(env);
+    const profileData = await baseDb.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { organizationId: true }
+    });
+
+    if (!profileData?.organizationId) {
+      return { error: "Organization not found", status: 403 };
+    }
+
+    const db = createOrgRepository(profileData.organizationId, baseDb);
+
+    // Use IST (+05:30) for daily visit queries
+    const start = new Date(dateStr + "T00:00:00.000+05:30");
+    const end = new Date(dateStr + "T23:59:59.999+05:30");
+
+    const results = await db.query.visits.findMany({
+      where: and(
+        gte(visitsSchema.visitDate, start),
+        lte(visitsSchema.visitDate, end)
+      ),
+      with: {
+        case: {
+          with: {
+            patient: {
+              columns: {
+                id: true, name: true, phone: true,
+              }
+            }
+          }
+        },
+        attendingStaff: { columns: { id: true, firstName: true, lastName: true } }
+      },
+      orderBy: [desc(visitsSchema.visitDate)]
+    });
+
+    const mapped = results.map((v: any) => ({
+      id: v.id,
+      visit_date: v.visitDate,
+      reason: v.reason,
+      clinical_notes: v.clinicalNotes,
+      attending_staff_id: v.attendingStaffId,
+      attending_staff_name: v.attendingStaff
+        ? `${v.attendingStaff.firstName ?? ''} ${v.attendingStaff.lastName ?? ''}`.trim()
+        : null,
+      amount: v.amount,
+      payment_mode: v.paymentMode,
+      created_at: v.createdAt,
+      case: v.case ? {
+        id: v.case.id,
+        case_number: v.case.caseNumber,
+        patient: v.case.patient ? {
+          id: v.case.patient.id,
+          name: v.case.patient.name,
+          phone: v.case.patient.phone,
+        } : null
+      } : null
+    }));
+
+    return { data: { count: mapped.length, visits: mapped } };
+  } catch (err) {
+    captureServiceError(err, "getDailyRevisitsService");
+    return { error: "An unexpected error occurred while fetching daily revisits", status: 500 };
+  }
+};
+
 export const getCaseDetailService = async (
   env: Env,
   userId: string,
@@ -559,35 +660,51 @@ export const getCaseDetailService = async (
       where: eq(casesSchema.id, caseId),
       with: {
         patient: true,
-        attendingStaff: { columns: { id: true, firstName: true, lastName: true } }
-      }
+        organization: true,
+        attendingStaff: { columns: { id: true, firstName: true, lastName: true } },
+        createdByUser: { columns: { username: true } },
+      },
     });
-
-    // Fetch creator username separately (not in org-scoped repo)
-    let createdByUsername: string | null = null;
-    if ((caseDataResult as any)?.createdByUserId) {
-      const creator = await baseDb.query.users.findFirst({
-        where: eq(users.id, (caseDataResult as any).createdByUserId),
-        columns: { username: true }
-      });
-      createdByUsername = creator?.username ?? null;
-    }
 
     if (!caseDataResult) {
       return { error: "Case not found", status: 404 };
     }
 
-    const reports = await db.query.caseReports.findMany({
-      where: eq(caseReports.caseId, caseId),
-      orderBy: [desc(caseReports.createdAt)]
-    });
-
-    const visits: any[] = [];
-
-    const documents = await db.query.reportAttachments.findMany({
-      where: eq(reportAttachments.caseId, caseId),
-      orderBy: [desc(reportAttachments.createdAt)]
-    });
+    const patient = caseDataResult.patient;
+    const mappedCase = {
+      id: caseDataResult.id,
+      case_number: caseDataResult.caseNumber,
+      patient_id: caseDataResult.patientId,
+      service_type: caseDataResult.serviceType,
+      referred_by: caseDataResult.referredBy,
+      attending_staff_id: caseDataResult.attendingStaffId,
+      attending_staff_name: caseDataResult.attendingStaff
+        ? `${caseDataResult.attendingStaff.firstName ?? ''} ${caseDataResult.attendingStaff.lastName ?? ''}`.trim()
+        : null,
+      amount: caseDataResult.amount,
+      payment_mode: caseDataResult.paymentMode,
+      referral_doctor_id: caseDataResult.referralDoctorId,
+      form_f_generated: caseDataResult.formFGenerated,
+      form_f_generated_at: caseDataResult.formFGeneratedAt,
+      form_f_generated_by: caseDataResult.formFGeneratedBy,
+      created_by_user_id: caseDataResult.createdByUserId,
+      created_by_username: caseDataResult.createdByUser?.username || null,
+      created_at: caseDataResult.createdAt,
+      updated_at: caseDataResult.updatedAt,
+      patient: patient ? {
+        id: patient.id,
+        name: patient.name,
+        sex: patient.sex,
+        age_years: patient.ageYears,
+        age_months: patient.ageMonths,
+        phone: patient.phone,
+        address_line_1: patient.addressLine1,
+        city: patient.city,
+        guardian_name: patient.guardianName,
+        area: patient.area,
+        pincode: patient.pincode
+      } : null
+    };
 
     if (profileData.role === "doctor" || profileData.role === "staff") {
       await db.insert(activityLogs).values({
@@ -595,49 +712,29 @@ export const getCaseDetailService = async (
         action: "viewed_case",
         entityType: "case",
         entityId: caseId,
-        details: { patient_name: caseDataResult.patient?.name || "Unknown Patient" }
-      });
+        organizationId: profileData.organizationId,
+        details: { case_number: caseDataResult.caseNumber }
+      }).catch(() => {});
     }
 
-    const mappedCase = {
-      id: caseDataResult.id,
-      case_number: caseDataResult.caseNumber,
-      organization_id: caseDataResult.organizationId,
-      patient_id: caseDataResult.patientId,
-      service_type: caseDataResult.serviceType,
-      referred_by: caseDataResult.referredBy,
-      attending_staff_id: caseDataResult.attendingStaffId,
-      amount: caseDataResult.amount,
-      payment_mode: caseDataResult.paymentMode,
-      is_deleted: caseDataResult.isDeleted,
-      created_at: caseDataResult.createdAt,
-      updated_at: caseDataResult.updatedAt,
-      attending_staff_name: caseDataResult.attendingStaff
-        ? `${caseDataResult.attendingStaff.firstName ?? ''} ${caseDataResult.attendingStaff.lastName ?? ''}`.trim()
-        : null,
-      created_by_username: createdByUsername,
-      patient: caseDataResult.patient ? {
-        id: caseDataResult.patient.id,
-        name: caseDataResult.patient.name,
-        sex: caseDataResult.patient.sex,
-        date_of_birth: caseDataResult.patient.dateOfBirth,
-        age_years: caseDataResult.patient.ageYears,
-        age_months: caseDataResult.patient.ageMonths,
-        address_line_1: caseDataResult.patient.addressLine1,
-        address_line_2: caseDataResult.patient.addressLine2,
-        area: caseDataResult.patient.area,
-        city: caseDataResult.patient.city,
-        pincode: caseDataResult.patient.pincode,
-        guardian_name: caseDataResult.patient.guardianName,
-        phone: caseDataResult.patient.phone,
-        alternate_phone: caseDataResult.patient.alternatePhone,
-        number_of_boys: (caseDataResult.patient.medicalHistory as any)?.numberOfBoys,
-        number_of_girls: (caseDataResult.patient.medicalHistory as any)?.numberOfGirls,
-        lmp: (caseDataResult.patient.medicalHistory as any)?.lmp,
-        pregnancy_weeks: (caseDataResult.patient.medicalHistory as any)?.pregnancyWeeks,
-        pregnancy_days: (caseDataResult.patient.medicalHistory as any)?.pregnancyDays
-      } : null
-    };
+    const reports = await db.query.caseReports.findMany({
+      where: eq(caseReports.caseId, caseId),
+      orderBy: [desc(caseReports.createdAt)]
+    });
+
+    const visits = await db.query.visits.findMany({
+      where: eq(visitsSchema.caseId, caseId),
+      with: {
+        attendingStaff: { columns: { id: true, firstName: true, lastName: true } },
+        createdBy: { columns: { username: true } }
+      },
+      orderBy: [desc(visitsSchema.visitDate)]
+    });
+
+    const documents = await db.query.reportAttachments.findMany({
+      where: eq(reportAttachments.caseId, caseId),
+      orderBy: [desc(reportAttachments.createdAt)]
+    });
 
     return {
       data: {
@@ -646,7 +743,18 @@ export const getCaseDetailService = async (
           id: r.id, description: r.description, image_url: r.imageUrl, created_at: r.createdAt, updated_at: r.updatedAt
         })),
         visits: visits.map((v: any) => ({
-          id: v.id, visit_date: v.visitedAt, notes: v.notes, created_at: v.createdAt
+          id: v.id,
+          visit_date: v.visitDate,
+          reason: v.reason,
+          attending_staff_id: v.attendingStaffId,
+          attending_staff_name: v.attendingStaff
+            ? `${v.attendingStaff.firstName ?? ''} ${v.attendingStaff.lastName ?? ''}`.trim()
+            : null,
+          clinical_notes: v.clinicalNotes,
+          amount: v.amount,
+          payment_mode: v.paymentMode,
+          created_by_username: v.createdBy?.username || null,
+          created_at: v.createdAt
         })),
         documents: documents.map((d: any) => ({
           id: d.id, case_id: d.caseId, file_url: d.fileUrl, file_name: d.fileName, file_type: d.contentType, notes: d.notes, created_at: d.createdAt
@@ -659,12 +767,46 @@ export const getCaseDetailService = async (
   }
 };
 
+export const getPatientDetailService = async (
+  env: Env,
+  userId: string,
+  patientId: string,
+) => {
+  try {
+    const baseDb = getDrizzle(env);
+    const profileData = await baseDb.query.users.findFirst({
+      where: eq(users.id, userId),
+      columns: { organizationId: true }
+    });
+
+    if (!profileData?.organizationId) {
+      return { error: "Organization not found", status: 403 };
+    }
+
+    const db = createOrgRepository(profileData.organizationId, baseDb);
+
+    const patient = await db.query.patients.findFirst({
+      where: eq(patientsSchema.id, patientId),
+    });
+
+    if (!patient) {
+      return { error: "Patient not found", status: 404 };
+    }
+
+    return { data: { patient } };
+  } catch (err) {
+    captureServiceError(err, "getPatientDetailService");
+    return { error: "An unexpected error occurred while fetching the patient", status: 500 };
+  }
+};
+
 export const listAllCasesService = async (
   env: Env,
   userId: string,
   q: string,
   page: number,
   limit: number,
+  patientId?: string,
 ) => {
   try {
     const baseDb = getDrizzle(env);
@@ -695,7 +837,8 @@ export const listAllCasesService = async (
       q ? or(
         ilike(casesSchema.caseNumber, `%${q}%`),
         matchingPatientIds.length > 0 ? sql`${casesSchema.patientId} IN (${sql.join(matchingPatientIds, sql`, `)})` : undefined
-      ) : undefined
+      ) : undefined,
+      patientId ? eq(casesSchema.patientId, patientId) : undefined
     );
 
     const [{ count }] = await db
@@ -709,7 +852,8 @@ export const listAllCasesService = async (
         q ? or(
           ilike(casesSchema.caseNumber, `%${q}%`),
           matchingPatientIds.length > 0 ? sql`${casesSchema.patientId} IN (${sql.join(matchingPatientIds, sql`, `)})` : undefined
-        ) : undefined
+        ) : undefined,
+        patientId ? eq(casesSchema.patientId, patientId) : undefined
       ),
       with: {
         patient: {

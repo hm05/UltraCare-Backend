@@ -28,8 +28,8 @@ ENVIRONMENT = "production"
 # ─── Secrets (Production) ────────────────────────────────────────────────────
 # Set via: npx wrangler secret put <KEY>
 #   DATABASE_URL, JWT_SECRET, SENTRY_DSN,
-#   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY,
-#   OCI_*, RESEND_API_KEY, EMAIL_*
+#   B2_KEY_ID, B2_APP_KEY, B2_ENDPOINT, B2_BUCKET_NAME,
+#   RESEND_API_KEY, EMAIL_FROM
 #
 # Local dev: wrangler reads .dev.vars automatically.
 # To use .env instead, run: cp .env .dev.vars

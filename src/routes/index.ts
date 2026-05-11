@@ -60,7 +60,6 @@ api.route("/user", userRoutes);
  * @external /api/cases/:caseId/reports/:reportId/image
  * @external /api/cases/:caseId/reports/:reportId/description
  * @external /api/cases/:caseId/reports/:reportId/export/html
- * @external /api/cases/:caseId/reports/:reportId/export/md
  * @external /api/cases/:caseId/form-f
  * @external /api/cases/:caseId/documents
  * @external /api/cases/:caseId/documents/:documentId 
@@ -118,7 +117,6 @@ api.route("/referral", referralRoutes);
 /**
  * Collection reports
  * @external /api/collection
- * @external /api/collection/export/md
  * @external /api/collection/export/pdf
  * @external /api/collection/export/xlsx
  * @external /api/collection/export/modified
@@ -126,7 +124,7 @@ api.route("/referral", referralRoutes);
 api.route("/collection", collectionRoutes);
 
 /**
- * File uploads (OCI)
+ * File uploads (Backblaze B2)
  * @external /api/upload/file (GET, POST)
  * @external /api/upload/signed-url (GET)
  * @external /api/upload/:filename (GET, DELETE)

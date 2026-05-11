@@ -80,7 +80,9 @@ export type EditCaseInput = z.infer<typeof editCaseSchema>;
 
 export const logVisitSchema = z.object({
   visitDate: z.string().optional(),
-  notes: z.string().max(2000).optional(),
+  reason: z.string().optional(),
+  attendingStaffId: z.string().uuid().optional(),
+  clinicalNotes: z.string().max(5000).optional(),
   amount: z.coerce.number().nonnegative("Amount must be zero or positive").optional(),
   paymentMode: paymentModeEnum.optional(),
 });

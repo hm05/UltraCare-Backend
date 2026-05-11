@@ -9,6 +9,7 @@ import {
   logVisit,
   createReport,
   getDailyCases,
+  getDailyRevisits,
   listAllCases,
   getCaseDetail,
   deleteReport,
@@ -54,6 +55,12 @@ caseRoutes.post(
 caseRoutes.get(
   "/today",
   getDailyCases
+);
+
+// Doctor daily revisits
+caseRoutes.get(
+  "/revisits/daily",
+  getDailyRevisits
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
